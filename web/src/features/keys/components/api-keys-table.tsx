@@ -18,32 +18,36 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { flexRender, type Table as TanstackTable } from '@tanstack/react-table'
-import { Database } from 'lucide-react'
+import { flexRender, type Row } from '@tanstack/react-table'
+import { ChevronDown } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
+  DATA_TABLE_VIEW_MODES,
+  DataTableCardGrid,
   DataTablePage,
+  useDataTableViewMode,
   useDebouncedColumnFilter,
   useDataTable,
 } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
 import { useConnectionTour } from '@/features/onboarding/store'
+import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { createServerError } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
+
+import '@/styles/api-key-cards.css'
 
 import { getApiKeys, searchApiKeys } from '../api'
 import {
@@ -67,151 +71,95 @@ import { DataTableRowActions } from './data-table-row-actions'
 
 const route = getRouteApi('/_authenticated/keys/')
 const API_KEYS_COLUMN_VISIBILITY_STORAGE_KEY = 'api-keys:column-visibility'
-const API_KEYS_MOBILE_SKELETON_IDS = Array.from(
-  { length: 5 },
-  (_, index) => `api-key-mobile-skeleton-${index + 1}`
-)
-
+const DEFAULT_COLUMN_VISIBILITY = {
+  group: false,
+  model_limits: false,
+  allow_ips: false,
+  expired_time: false,
+}
 function isDisabledApiKeyRow(apiKey: ApiKey) {
   return apiKey.status !== API_KEY_STATUS.ENABLED
 }
 
-function ApiKeysMobileSkeleton() {
-  return (
-    <div className='min-w-0 space-y-3'>
-      {API_KEYS_MOBILE_SKELETON_IDS.map((id) => (
-        <div
-          key={id}
-          className='border-border/60 bg-card space-y-2 rounded-xl border p-3.5'
-        >
-          <div className='flex items-center justify-between'>
-            <Skeleton className='h-4 w-32' />
-            <Skeleton className='h-5 w-16 rounded-md' />
-          </div>
-          <div className='flex items-center justify-between gap-3'>
-            <Skeleton className='h-7 w-44' />
-            <Skeleton className='h-8 w-16' />
-          </div>
-          <Skeleton className='h-3 w-28' />
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function ApiKeysMobileList({
-  table,
-  isLoading,
-  now,
-}: {
-  table: TanstackTable<ApiKey>
-  isLoading: boolean
-  now: number
-}) {
+function ApiKeyCard({ row, now }: { row: Row<ApiKey>; now: number }) {
   const { t } = useTranslation()
-  const rows = table.getRowModel().rows
-
-  if (isLoading) return <ApiKeysMobileSkeleton />
-
-  if (!rows.length) {
-    return (
-      <div className='rounded-lg border p-8'>
-        <Empty className='border-none p-0'>
-          <EmptyHeader>
-            <EmptyMedia variant='icon'>
-              <Database className='size-6' />
-            </EmptyMedia>
-            <EmptyTitle>{t('No API Keys Found')}</EmptyTitle>
-            <EmptyDescription>
-              {t(
-                'No API keys available. Create your first API key to get started.'
-              )}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </div>
-    )
-  }
+  const apiKey = row.original
+  const statusConfig = API_KEY_STATUSES[apiKey.status]
+  const groupCell = row.getAllCells().find((cell) => cell.column.id === 'group')
+  const expiryCell = row
+    .getAllCells()
+    .find((cell) => cell.column.id === 'expired_time')
 
   return (
-    <div className='min-w-0 space-y-3'>
-      {rows.map((row) => {
-        const apiKey = row.original
-        const statusConfig = API_KEY_STATUSES[apiKey.status]
-        const groupCell = row
-          .getAllCells()
-          .find((cell) => cell.column.id === 'group')
-        const expiryCell = row
-          .getAllCells()
-          .find((cell) => cell.column.id === 'expired_time')
-
-        return (
-          <div
-            key={row.id}
-            className={cn(
-              'border-border/60 bg-card min-w-0 space-y-2 rounded-xl border p-3.5 text-xs leading-4',
-              isDisabledApiKeyRow(apiKey) && DISABLED_ROW_MOBILE
-            )}
+    <div className='min-w-0 text-xs leading-4'>
+      <div className='flex items-start gap-2'>
+        <Checkbox
+          aria-label={t('Select row')}
+          checked={row.getIsSelected()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          className='mt-0.5 shrink-0'
+        />
+        <div className='min-w-0 flex-1'>
+          <div className='text-sm leading-5 font-semibold [overflow-wrap:anywhere]'>
+            {apiKey.name}
+          </div>
+          <ApiKeyCell apiKey={apiKey} />
+        </div>
+        {statusConfig && (
+          <StatusBadge
+            label={t(statusConfig.label)}
+            variant={statusConfig.variant}
+            copyable={false}
+            type='text'
+            className='shrink-0 text-xs'
+          />
+        )}
+      </div>
+      <div className='my-2 min-w-0'>
+        <ApiKeyQuotaCell apiKey={apiKey} now={now} variant='card' />
+      </div>
+      <Collapsible>
+        <div className='border-border/60 flex flex-wrap items-center justify-between gap-2 border-t pt-2'>
+          <DataTableRowActions row={row} />
+          <CollapsibleTrigger
+            render={<Button variant='ghost' size='sm' />}
+            className='text-muted-foreground group'
           >
-            <div className='flex items-start justify-between gap-3'>
-              <div className='min-w-0'>
-                <div className='text-sm leading-5 font-semibold break-words'>
-                  {apiKey.name}
-                </div>
-              </div>
-              {statusConfig && (
-                <StatusBadge
-                  label={t(statusConfig.label)}
-                  variant={statusConfig.variant}
-                  copyable={false}
-                  className='shrink-0 px-0 text-xs font-normal'
-                />
+            {t('Details')}{' '}
+            <ChevronDown
+              aria-hidden='true'
+              className='size-3.5 group-aria-expanded:rotate-180'
+            />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent className='min-w-0 space-y-3 pt-3'>
+          <div className='min-w-0'>
+            {groupCell &&
+              flexRender(
+                groupCell.column.columnDef.cell,
+                groupCell.getContext()
               )}
-            </div>
+          </div>
+          <div className='flex flex-wrap items-center gap-x-5 gap-y-1'>
+            <ModelLimitsCell apiKey={apiKey} detailsTrigger='click' />
+            <IpRestrictionsCell apiKey={apiKey} detailsTrigger='click' />
+          </div>
 
-            <div className='flex min-w-0 flex-col items-start gap-2'>
-              <div className='w-full min-w-0 [&_button:first-child]:max-w-full [&_button:first-child]:truncate [&_button:first-child]:px-0'>
-                <ApiKeyCell apiKey={apiKey} />
-              </div>
-              <DataTableRowActions row={row} />
+          <div className='grid grid-cols-3 items-start gap-3 border-t pt-2'>
+            <div className='col-span-2 min-w-0'>
+              <ApiKeyActivityCell apiKey={apiKey} now={now} layout='columns' />
             </div>
-
-            <div className='min-w-0 space-y-3 py-1'>
-              <div className='min-w-0'>
-                {groupCell &&
-                  flexRender(
-                    groupCell.column.columnDef.cell,
-                    groupCell.getContext()
-                  )}
-              </div>
-              <ApiKeyQuotaCell apiKey={apiKey} now={now} variant='card' />
-            </div>
-
-            <div className='flex flex-wrap items-center gap-x-5 gap-y-1'>
-              <ModelLimitsCell apiKey={apiKey} detailsTrigger='click' />
-              <IpRestrictionsCell apiKey={apiKey} detailsTrigger='click' />
-            </div>
-
-            <div className='grid grid-cols-3 items-start gap-3 border-t pt-2'>
-              <div className='col-span-2 min-w-0'>
-                <ApiKeyActivityCell
-                  apiKey={apiKey}
-                  now={now}
-                  layout='columns'
-                />
-              </div>
-              <div className='min-w-0 space-y-1 [&_[data-slot=status-badge]]:text-xs [&_[data-slot=status-badge]]:font-normal'>
-                <div className='text-muted-foreground'>{t('Expires')}</div>
-                {expiryCell &&
-                  flexRender(
-                    expiryCell.column.columnDef.cell,
-                    expiryCell.getContext()
-                  )}
-              </div>
+            <div className='min-w-0 space-y-1 [&_[data-slot=status-badge]]:text-xs [&_[data-slot=status-badge]]:font-normal'>
+              <div className='text-muted-foreground'>{t('Expires')}</div>
+              {expiryCell &&
+                flexRender(
+                  expiryCell.column.columnDef.cell,
+                  expiryCell.getContext()
+                )}
             </div>
           </div>
-        )
-      })}
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   )
 }
@@ -222,6 +170,11 @@ export function ApiKeysTable() {
   const [now, setNow] = useState(() => Date.now())
   const tourPhase = useConnectionTour((state) => state.phase)
   const columns = useApiKeysColumns(now)
+  const isMobile = useMediaQuery('(max-width: 640px)')
+  const [viewMode, setViewMode] = useDataTableViewMode({
+    defaultMode: DATA_TABLE_VIEW_MODES.TABLE,
+    storageKey: 'api-keys:view-mode',
+  })
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -321,6 +274,8 @@ export function ApiKeysTable() {
     data: apiKeys,
     columns,
     enableRowSelection: true,
+    getRowId: (apiKey) => String(apiKey.id),
+    initialColumnVisibility: DEFAULT_COLUMN_VISIBILITY,
     columnFilters,
     columnVisibilityStorageKey: API_KEYS_COLUMN_VISIBILITY_STORAGE_KEY,
     globalFilter,
@@ -351,22 +306,32 @@ export function ApiKeysTable() {
     }
   }, [columnVisibility, table])
 
+  const emptyTitle = t('No API Keys Found')
+  const emptyDescription = t(
+    'No API keys available. Create your first API key to get started.'
+  )
+  const renderCard = (row: Row<ApiKey>) => <ApiKeyCard row={row} now={now} />
+  const getCardClassName = (row: Row<ApiKey>) =>
+    isDisabledApiKeyRow(row.original) ? DISABLED_ROW_MOBILE : undefined
+
   return (
     <DataTablePage
       table={table}
       columns={columns}
       isLoading={isLoading}
       isFetching={isFetching}
-      emptyTitle={t('No API Keys Found')}
-      emptyDescription={t(
-        'No API keys available. Create your first API key to get started.'
-      )}
+      emptyTitle={emptyTitle}
+      emptyDescription={emptyDescription}
+      enableCardView={!isMobile}
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
+      renderCard={renderCard}
+      cardGridClassName='api-key-card-grid'
       skeletonKeyPrefix='api-keys-skeleton'
       applyHeaderSize
-      getColumnClassName={(columnId) =>
-        columnId === 'actions' ? 'w-65 min-w-65' : undefined
-      }
+      showMobileBulkActions
       toolbarProps={{
+        hideViewOptions: isMobile || viewMode === DATA_TABLE_VIEW_MODES.CARD,
         searchPlaceholder: t('Filter by name...'),
         searchDebounceMs: 500,
         additionalSearch: (
@@ -388,10 +353,23 @@ export function ApiKeysTable() {
         ],
       }}
       mobile={
-        <ApiKeysMobileList table={table} isLoading={isLoading} now={now} />
+        <DataTableCardGrid
+          table={table}
+          isLoading={isLoading}
+          renderCard={renderCard}
+          getRowClassName={getCardClassName}
+          gridClassName='api-key-card-grid'
+          emptyTitle={emptyTitle}
+          emptyDescription={emptyDescription}
+        />
       }
-      getRowClassName={(row) =>
-        isDisabledApiKeyRow(row.original) ? DISABLED_ROW_DESKTOP : undefined
+      getRowClassName={
+        viewMode === DATA_TABLE_VIEW_MODES.CARD
+          ? getCardClassName
+          : (row) =>
+              isDisabledApiKeyRow(row.original)
+                ? DISABLED_ROW_DESKTOP
+                : undefined
       }
       bulkActions={<DataTableBulkActions table={table} />}
     />

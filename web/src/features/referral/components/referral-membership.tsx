@@ -16,17 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpRight, Check, Crown, LockKeyhole, Sparkles } from 'lucide-react'
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowUpRight, Check, Crown, LockKeyhole } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import {
   Progress,
   ProgressLabel,
   ProgressValue,
 } from '@/components/ui/progress'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 
@@ -46,7 +46,10 @@ function formatMembershipCardNumber(value: string) {
 
 export function ReferralMembership(props: { overview: ReferralOverview }) {
   const { t, i18n } = useTranslation()
-  const cardRef = useRef<HTMLDivElement>(null)
+  const canTilt = useMediaQuery(
+    '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
+  )
+  const stageRef = useRef<HTMLDivElement>(null)
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const level = props.overview.level
   const currentIndex = MEMBERSHIP_LEVELS.findIndex(
@@ -62,118 +65,129 @@ export function ReferralMembership(props: { overview: ReferralOverview }) {
     (level.next_threshold ?? 0) - props.overview.qualified_count
   )
 
-  const updateCardLight = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'touch') return
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!stage || !canTilt) return
+    let frame: number | null = null
+    let clientX = 0
+    let clientY = 0
 
-    const card = cardRef.current
-    if (!card) return
-    const bounds = card.getBoundingClientRect()
-    if (bounds.width === 0 || bounds.height === 0) return
+    const resetLight = () => {
+      if (frame !== null) window.cancelAnimationFrame(frame)
+      frame = null
+      for (const variable of ['rotate-x', 'rotate-y', 'glare-x', 'glare-y']) {
+        stage.style.removeProperty(`--referral-card-${variable}`)
+      }
+    }
 
-    const x = Math.min(
-      1,
-      Math.max(0, (event.clientX - bounds.left) / bounds.width)
-    )
-    const y = Math.min(
-      1,
-      Math.max(0, (event.clientY - bounds.top) / bounds.height)
-    )
-    card.style.setProperty('--referral-card-rotate-x', `${(0.5 - y) * 7}deg`)
-    card.style.setProperty('--referral-card-rotate-y', `${(x - 0.5) * 9}deg`)
-    card.style.setProperty('--referral-card-glare-x', `${x * 100}%`)
-    card.style.setProperty('--referral-card-glare-y', `${y * 100}%`)
-  }
+    const trackLight = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      clientX = event.clientX
+      clientY = event.clientY
+      if (frame !== null) return
+      frame = window.requestAnimationFrame(() => {
+        frame = null
+        const bounds = stage.getBoundingClientRect()
+        if (!bounds.width || !bounds.height) return
+        const x = Math.min(
+          1,
+          Math.max(0, (clientX - bounds.left) / bounds.width)
+        )
+        const y = Math.min(
+          1,
+          Math.max(0, (clientY - bounds.top) / bounds.height)
+        )
+        stage.style.setProperty(
+          '--referral-card-rotate-x',
+          `${(0.5 - y) * 7}deg`
+        )
+        stage.style.setProperty(
+          '--referral-card-rotate-y',
+          `${(x - 0.5) * 9}deg`
+        )
+        stage.style.setProperty('--referral-card-glare-x', `${x * 100}%`)
+        stage.style.setProperty('--referral-card-glare-y', `${y * 100}%`)
+      })
+    }
 
-  const resetCardLight = () => {
-    const card = cardRef.current
-    if (!card) return
-    card.style.setProperty('--referral-card-rotate-x', '0deg')
-    card.style.setProperty('--referral-card-rotate-y', '0deg')
-    card.style.setProperty('--referral-card-glare-x', '50%')
-    card.style.setProperty('--referral-card-glare-y', '35%')
-  }
+    stage.addEventListener('pointermove', trackLight, { passive: true })
+    stage.addEventListener('pointerleave', resetLight)
+    stage.addEventListener('pointercancel', resetLight)
+    return () => {
+      stage.removeEventListener('pointermove', trackLight)
+      stage.removeEventListener('pointerleave', resetLight)
+      stage.removeEventListener('pointercancel', resetLight)
+      resetLight()
+    }
+  }, [canTilt])
 
   return (
     <div className='grid min-w-0 gap-7 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1.15fr)] lg:items-center lg:gap-10'>
-      <div className='referral-member-stage'>
-        <Card
-          ref={cardRef}
-          className='referral-member-card'
-          data-tier={level.code}
-          data-card-hover='false'
-          aria-label={t('{{level}} membership card', { level: levelName })}
-          onPointerMove={updateCardLight}
-          onPointerLeave={resetCardLight}
-        >
-          <div className='referral-member-texture' aria-hidden='true' />
-          <div className='referral-member-glare' aria-hidden='true' />
-          <div className='referral-member-orbit' aria-hidden='true' />
-          <CardHeader className='referral-member-layer relative flex flex-row items-center justify-between gap-3'>
-            <span className='text-xs font-medium tracking-[0.2em] uppercase'>
-              VL · {t('Membership')}
-            </span>
-            <Sparkles className='size-5 opacity-70' aria-hidden='true' />
-          </CardHeader>
-          <CardContent className='referral-member-layer relative flex flex-1 items-center justify-between gap-5 py-3 sm:py-5'>
-            <div className='min-w-0'>
-              <p className='mb-1 text-xs opacity-75'>
-                {t('Your current level')}
-              </p>
-              <h2 className='font-serif text-4xl font-medium tracking-tight break-words sm:text-5xl'>
-                {levelName}
-              </h2>
-              <p className='mt-4 text-[10px] tracking-wider uppercase opacity-70'>
-                {t('Member number')}
-              </p>
-              <p className='referral-member-number mt-1 font-mono text-base font-medium tabular-nums sm:text-lg'>
-                {formatMembershipCardNumber(
-                  props.overview.membership_card_number
-                )}
-              </p>
-            </div>
-            <div className='referral-member-emblem' aria-hidden='true'>
-              <Crown className='size-8 sm:size-10' strokeWidth={1.25} />
-            </div>
-          </CardContent>
-          <CardFooter className='referral-member-footer referral-member-layer relative flex-wrap justify-between gap-4'>
-            <div className='min-w-0'>
-              <p className='mb-1 text-[10px] tracking-wider uppercase opacity-70'>
-                {t('Referral code')}
-              </p>
-              <p className='truncate font-mono text-sm tracking-[0.12em]'>
-                {props.overview.referral_code}
-              </p>
-            </div>
-            <div className='text-right'>
-              <p className='mb-1 text-[10px] tracking-wider uppercase opacity-70'>
-                {t('Qualified')}
-              </p>
-              <p className='text-lg font-medium tabular-nums'>
-                {formatNumber(props.overview.qualified_count, locale)}
-              </p>
-            </div>
-          </CardFooter>
-        </Card>
+      <div
+        ref={stageRef}
+        className='referral-member-stage'
+        data-tier={level.code}
+        role='group'
+        aria-label={t('{{level}} membership card', { level: levelName })}
+      >
+        <div className='referral-member-shell'>
+          <Card className='referral-member-card' data-card-hover='false'>
+            <div className='referral-member-texture' aria-hidden='true' />
+            <div className='referral-member-glare' aria-hidden='true' />
+            <CardHeader className='referral-member-layer relative flex flex-row items-center justify-between gap-3'>
+              <span className='text-xs font-medium tracking-[0.2em] uppercase'>
+                VL · {t('Membership')}
+              </span>
+              <span className='referral-member-filigree' aria-hidden='true' />
+            </CardHeader>
+            <CardContent className='referral-member-layer relative flex flex-1 items-center justify-between gap-5 py-3 sm:py-5'>
+              <div className='min-w-0'>
+                <p className='mb-1 text-xs opacity-75'>
+                  {t('Your current level')}
+                </p>
+                <h2 className='referral-member-title font-serif font-semibold tracking-tight break-words'>
+                  {levelName}
+                </h2>
+                <p className='mt-4 text-[10px] tracking-wider uppercase opacity-70'>
+                  {t('Member number')}
+                </p>
+                <p className='referral-member-number mt-1 font-mono font-semibold tabular-nums'>
+                  {formatMembershipCardNumber(
+                    props.overview.membership_card_number
+                  )}
+                </p>
+              </div>
+              <div className='referral-member-emblem' aria-hidden='true'>
+                <Crown className='referral-seal-crown' strokeWidth={1.5} />
+                <span className='referral-seal-monogram font-serif'>VL</span>
+              </div>
+            </CardContent>
+            <CardFooter className='referral-member-footer referral-member-layer relative flex-wrap justify-between gap-4'>
+              <div className='min-w-0'>
+                <p className='mb-1 text-[10px] tracking-wider uppercase opacity-70'>
+                  {t('Referral code')}
+                </p>
+                <p className='font-mono text-sm tracking-[0.1em] wrap-anywhere'>
+                  {props.overview.referral_code}
+                </p>
+              </div>
+              <div className='text-right'>
+                <p className='mb-1 text-[10px] tracking-wider uppercase opacity-70'>
+                  {t('Qualified')}
+                </p>
+                <p className='text-lg font-medium tabular-nums'>
+                  {formatNumber(props.overview.qualified_count, locale)}
+                </p>
+              </div>
+            </CardFooter>
+          </Card>
+        </div>
       </div>
 
-      <div className='flex min-w-0 flex-col gap-6'>
-        <div>
-          <Badge
-            variant='secondary'
-            className='mb-3 h-auto max-w-full gap-1.5 whitespace-normal'
-          >
-            <Sparkles aria-hidden='true' />
-            {t('Referral level and benefits')}
-          </Badge>
-          <h2 className='font-serif text-3xl leading-tight tracking-tight sm:text-4xl'>
-            {t('Your circle, your privileges.')}
-          </h2>
-          <p className='text-muted-foreground mt-3 max-w-lg text-sm leading-relaxed'>
-            {t(
-              'Every qualified invitation brings you closer to your next level.'
-            )}
-          </p>
-        </div>
+      <div className='flex min-w-0 flex-col gap-5'>
+        <h2 className='font-serif text-3xl leading-tight tracking-tight sm:text-4xl'>
+          {t('Referral level and benefits')}
+        </h2>
 
         <div className='flex flex-col gap-3'>
           <Progress value={progress} className='referral-level-progress'>
@@ -188,7 +202,7 @@ export function ReferralMembership(props: { overview: ReferralOverview }) {
                     target: formatNumber(level.next_threshold, locale),
                   })}
             </ProgressLabel>
-            <ProgressValue>
+            <ProgressValue className='text-foreground font-semibold'>
               {() =>
                 t('{{percent}}%', {
                   percent: formatNumber(Math.round(progress), locale),

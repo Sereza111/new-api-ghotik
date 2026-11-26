@@ -107,9 +107,11 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         accessorKey: 'name',
         header: t('Name'),
         cell: ({ row }) => (
-          <span className='font-medium'>{row.getValue('name')}</span>
+          <span className='block max-w-72 font-semibold [overflow-wrap:anywhere] break-words'>
+            {row.getValue('name')}
+          </span>
         ),
-        size: 180,
+        size: 200,
         meta: { mobileTitle: true },
       },
       {
@@ -138,15 +140,15 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         header: t('API Key'),
         cell: ({ row }) => <ApiKeyCell apiKey={row.original} />,
         enableSorting: false,
-        size: 260,
+        size: 192,
       },
       {
         id: 'quota',
         accessorKey: 'remain_quota',
-        header: `${t('Quota')} (${quotaUnit})`,
+        header: `${t('Remaining')} (${quotaUnit})`,
         cell: ({ row }) => <ApiKeyQuotaCell apiKey={row.original} now={now} />,
-        size: 260,
-        minSize: 260,
+        size: 156,
+        minSize: 124,
       },
       {
         accessorKey: 'group',
@@ -230,8 +232,8 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         id: 'actions',
         header: () => t('Actions'),
         cell: ({ row }) => <DataTableRowActions row={row} />,
-        size: 260,
-        minSize: 260,
+        size: 156,
+        minSize: 124,
         meta: { pinned: 'right' as const },
       },
     ],

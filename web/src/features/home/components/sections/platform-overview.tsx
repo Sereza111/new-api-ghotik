@@ -29,28 +29,26 @@ import { useTranslation } from 'react-i18next'
 import { AnimateInView } from '@/components/animate-in-view'
 import { Button } from '@/components/ui/button'
 
-const PROVIDERS = ['OpenAI', 'Claude', 'Gemini', 'Grok', 'DeepSeek']
-
 export function PlatformOverview() {
   const { t } = useTranslation()
   const capabilities = [
     {
       icon: Key01Icon,
-      title: t('One key for every model'),
+      title: t('API Keys'),
       description: t(
         'Create a key once and use it in compatible applications without rebuilding your integration.'
       ),
     },
     {
       icon: Route01Icon,
-      title: t('Routing under your control'),
+      title: t('Routing'),
       description: t(
         'Choose model groups and channels while the gateway keeps the client endpoint unchanged.'
       ),
     },
     {
       icon: ChartAverageIcon,
-      title: t('Usage you can actually read'),
+      title: t('Usage logs'),
       description: t(
         'See requests, balance and spending in one panel before costs become a surprise.'
       ),
@@ -61,14 +59,9 @@ export function PlatformOverview() {
     <section className='border-border/60 border-b px-5 py-20 md:px-8 md:py-28'>
       <div className='mx-auto max-w-6xl'>
         <AnimateInView className='grid gap-8 lg:grid-cols-[0.72fr_1.28fr] lg:items-end'>
-          <div>
-            <p className='text-primary text-xs font-semibold tracking-[0.14em] uppercase'>
-              {t('The gateway, without the maze')}
-            </p>
-            <h2 className='mt-4 max-w-lg font-serif text-4xl leading-[1.02] font-semibold md:text-6xl'>
-              {t('One key. Three layers of control.')}
-            </h2>
-          </div>
+          <h2 className='max-w-lg font-serif text-4xl leading-[1.02] font-semibold md:text-6xl'>
+            {t('API gateway')}
+          </h2>
           <p className='text-muted-foreground max-w-xl text-sm leading-7 md:text-base'>
             {t(
               'VL keeps the daily path short: fund the balance, create a key and connect the application you already use.'
@@ -96,22 +89,7 @@ export function PlatformOverview() {
           ))}
         </div>
 
-        <AnimateInView className='mt-12 grid gap-8 border-b pb-12 lg:grid-cols-[1fr_auto] lg:items-center'>
-          <div>
-            <div className='flex flex-wrap gap-x-7 gap-y-3'>
-              {PROVIDERS.map((provider) => (
-                <span
-                  key={provider}
-                  className='text-muted-foreground font-serif text-sm'
-                >
-                  {provider}
-                </span>
-              ))}
-            </div>
-            <p className='text-muted-foreground mt-4 text-xs'>
-              {t('Models change. Your endpoint stays the same.')}
-            </p>
-          </div>
+        <AnimateInView className='mt-6 flex justify-end'>
           <Button variant='outline' render={<Link to='/service-status' />}>
             <HugeiconsIcon icon={ShieldKeyIcon} data-icon='inline-start' />
             {t('Check service status')}

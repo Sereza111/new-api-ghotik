@@ -43,15 +43,8 @@ export function CTA(props: CTAProps) {
         animation='scale-in'
       >
         <h2 className='font-serif text-3xl leading-none font-semibold tracking-normal md:text-5xl'>
-          {t('Ready to simplify')}
-          <br />
-          <span className='text-primary'>{t('your AI integration?')}</span>
+          {t('Create an account')}
         </h2>
-        <p className='text-muted-foreground mx-auto mt-6 max-w-md text-sm leading-relaxed md:text-base'>
-          {t(
-            'Deploy your own gateway and start routing requests through your configured upstream services.'
-          )}
-        </p>
         <div className='mt-9 flex flex-wrap items-center justify-center gap-3'>
           <Button size='lg' render={<Link to='/sign-up' />}>
             {t('Get Started')}

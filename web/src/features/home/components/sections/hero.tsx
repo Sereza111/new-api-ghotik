@@ -16,11 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import {
-  ArrowRight01Icon,
-  BookOpen01Icon,
-  CheckmarkCircle02Icon,
-} from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, BookOpen01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
@@ -38,8 +34,7 @@ interface HeroProps {
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
   const { status } = useStatus()
-  const docsUrl =
-    (status?.docs_link as string | undefined) || 'https://docs.newapi.pro'
+  const docsUrl = (status?.docs_link as string | undefined) || '/docs'
   const isExternalDocs = docsUrl.startsWith('http')
 
   return (
@@ -50,17 +45,8 @@ export function Hero(props: HeroProps) {
       />
       <div className='mx-auto grid max-w-6xl items-center gap-8 lg:grid-cols-[0.96fr_1.04fr] lg:gap-16'>
         <div className='relative z-10'>
-          <p
-            className='landing-animate-fade-up text-primary text-xs font-semibold tracking-[0.14em] uppercase opacity-0'
-            style={{ animationDelay: '0ms' }}
-          >
-            {t('One API key. A deliberate choice of models.')}
-          </p>
-          <h1
-            className='landing-animate-fade-up mt-5 max-w-xl font-serif text-6xl leading-[0.92] font-semibold opacity-0 sm:text-7xl md:text-8xl'
-            style={{ animationDelay: '70ms' }}
-          >
-            VL <span className='text-muted-foreground'>API</span>
+          <h1 className='vl-silver-wordmark w-fit font-serif font-semibold'>
+            VL API
           </h1>
           <p
             className='landing-animate-fade-up text-muted-foreground mt-7 max-w-lg text-base leading-7 opacity-0 md:text-lg'
@@ -104,25 +90,6 @@ export function Hero(props: HeroProps) {
               {t('Docs')}
             </Button>
           </div>
-
-          <div
-            className='landing-animate-fade-up border-border/60 mt-9 flex max-w-xl flex-wrap gap-x-6 gap-y-3 border-t pt-5 text-xs opacity-0'
-            style={{ animationDelay: '280ms' }}
-          >
-            {[
-              t('OpenAI-compatible endpoint'),
-              t('Transparent usage history'),
-              t('Live service metrics'),
-            ].map((item) => (
-              <span key={item} className='flex items-center gap-2'>
-                <HugeiconsIcon
-                  icon={CheckmarkCircle02Icon}
-                  className='text-primary size-4'
-                />
-                {item}
-              </span>
-            ))}
-          </div>
         </div>
 
         <div
@@ -134,19 +101,7 @@ export function Hero(props: HeroProps) {
             <span className='text-muted-foreground'>POST</span>{' '}
             <span className='font-mono'>/v1/responses</span>
           </div>
-          <div className='border-border/60 bg-background/80 absolute right-0 bottom-[21%] hidden border px-3 py-2 text-xs backdrop-blur sm:block'>
-            <span className='text-primary'>●</span>{' '}
-            <span>{t('Route available')}</span>
-          </div>
         </div>
-      </div>
-
-      <div className='text-muted-foreground mx-auto mt-6 flex max-w-6xl items-center justify-center gap-4 border-t border-dotted pt-5 font-serif text-xs sm:gap-8 sm:text-sm'>
-        <span>OpenAI</span>
-        <span>Claude</span>
-        <span>Gemini</span>
-        <span>Grok</span>
-        <span className='hidden sm:inline'>DeepSeek</span>
       </div>
     </section>
   )

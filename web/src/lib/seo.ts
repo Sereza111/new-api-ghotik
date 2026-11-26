@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 const SITE_ORIGIN = 'https://new-api.errorclub.club'
 const DEFAULT_DESCRIPTION =
-  'VL API — единый шлюз к моделям GPT, Claude, Gemini, Grok и DeepSeek. Один API-ключ, прозрачные цены, пополнение баланса и статистика запросов.'
+  'VL API — доступ к моделям ИИ через совместимый API. Один API-ключ, прозрачные цены, пополнение баланса и статистика запросов.'
 
 type SeoMetadata = {
   title: string
@@ -36,9 +36,9 @@ const publicPages: Record<string, SeoMetadata> = {
     indexable: true,
   },
   '/pricing': {
-    title: 'Модели и цены — GPT, Claude, Gemini и Grok | VL API',
+    title: 'Модели и цены | VL API',
     description:
-      'Сравните актуальные цены и возможности моделей GPT, Claude, Gemini, Grok и DeepSeek в едином каталоге VL API.',
+      'Сравните возможности доступных моделей ИИ и стоимость запросов в каталоге VL API.',
     canonicalPath: '/pricing',
     indexable: true,
   },

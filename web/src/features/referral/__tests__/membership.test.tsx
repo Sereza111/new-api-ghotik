@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 
 import { useAuthStore } from '@/stores/auth-store'
@@ -76,7 +82,13 @@ describe('referral membership', () => {
     ).toBeInTheDocument()
   })
 
-  test('tracks pointer light and returns the card to rest when the pointer leaves', () => {
+  test('tracks pointer light and returns the card to rest when the pointer leaves', async () => {
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches:
+        query.includes('pointer: fine') && query.includes('no-preference'),
+    }))
     render(
       <ReferralSummary
         overview={overview}
@@ -105,18 +117,45 @@ describe('referral membership', () => {
       clientX: 150,
       clientY: 75,
     })
-    expect(card.style.getPropertyValue('--referral-card-rotate-x')).toBe(
-      '1.75deg'
-    )
-    expect(card.style.getPropertyValue('--referral-card-rotate-y')).toBe(
-      '-2.25deg'
-    )
-    expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('25%')
+    await waitFor(() => {
+      expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('25%')
+    })
+    expect(
+      Number.parseFloat(card.style.getPropertyValue('--referral-card-rotate-y'))
+    ).toBeLessThan(0)
 
     fireEvent.pointerLeave(card)
-    expect(card.style.getPropertyValue('--referral-card-rotate-x')).toBe('0deg')
-    expect(card.style.getPropertyValue('--referral-card-rotate-y')).toBe('0deg')
-    expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('50%')
+    expect(card.style.getPropertyValue('--referral-card-rotate-y')).toBe('')
+    expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('')
+  })
+
+  test('keeps the face static when motion is reduced', () => {
+    render(
+      <ReferralSummary
+        overview={overview}
+        status={campaign}
+        referralLink='https://example.com/sign-up?aff=member-test'
+        onTransfer={vi.fn()}
+        transferDisabled={false}
+      />
+    )
+    const card = screen.getByLabelText('Bronze membership card')
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 200, 100)
+    )
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerMove(card, {
+        pointerType: 'mouse',
+        clientX: 150,
+        clientY: 75,
+      })
+      vi.runOnlyPendingTimers()
+      expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('')
+      expect(within(card).getByText('4815 1623 4200 0001')).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('shows current and future levels with the next target supplied by the server', () => {
@@ -191,15 +230,13 @@ describe('referral membership', () => {
   })
 
   test('opens the official bot directly on the bonus verification step', () => {
-    useAuthStore
-      .getState()
-      .auth.setUser({
-        id: 7,
-        role: 1,
-        username: 'invitee',
-        inviter_id: 1,
-        telegram_id: '42',
-      })
+    useAuthStore.getState().auth.setUser({
+      id: 7,
+      role: 1,
+      username: 'invitee',
+      inviter_id: 1,
+      telegram_id: '42',
+    })
     render(
       <ReferralSummary
         overview={overview}

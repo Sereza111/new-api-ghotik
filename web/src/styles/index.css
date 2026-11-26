@@ -619,6 +619,53 @@ For commercial licensing, please contact support@quantumnous.com
   --ring: oklch(0.74 0.06 230);
 }
 
+.vl-silver-wordmark {
+  color: var(--foreground);
+  font-size: clamp(4.25rem, 12vw, 9.6rem);
+  line-height: 1;
+  letter-spacing: -0.065em;
+  white-space: nowrap;
+}
+
+@supports (background-clip: text) {
+  .vl-silver-wordmark {
+    background-image: linear-gradient(
+      108deg,
+      var(--foreground) 16%,
+      var(--primary) 33%,
+      var(--foreground) 45%,
+      color-mix(in oklab, var(--primary) 68%, var(--foreground)) 52%,
+      var(--foreground) 65%
+    );
+    background-size: 220% 100%;
+    background-position: 100% 50%;
+    background-clip: text;
+    color: transparent;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .vl-silver-wordmark {
+      animation: vl-wordmark-sheen 3.2s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+    }
+  }
+}
+
+@keyframes vl-wordmark-sheen {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
+}
+
+@media (forced-colors: active) {
+  .vl-silver-wordmark {
+    background: none;
+    color: CanvasText;
+  }
+}
+
 .fortune-atmosphere-surface {
   position: relative;
   min-height: 100svh;

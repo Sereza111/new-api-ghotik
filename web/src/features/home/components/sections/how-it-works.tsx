@@ -32,9 +32,9 @@ export function HowItWorks() {
   const steps = [
     {
       num: '1',
-      title: t('Configure'),
+      title: t('Create an API key'),
       desc: t(
-        'Add your API keys, set up channels and configure access permissions'
+        'Open API Keys in the console, click Create API Key, give it a name, and save. Keep the key private.'
       ),
       icon: <HugeiconsIcon icon={Settings02Icon} className='size-5' />,
     },
@@ -42,14 +42,16 @@ export function HowItWorks() {
       num: '2',
       title: t('Connect'),
       desc: t(
-        'Connect through OpenAI, Claude, Gemini, and other compatible API routes'
+        'Choose your app, copy the API key and API address, then select a model. Follow the instructions to paste these values into your app settings.'
       ),
       icon: <HugeiconsIcon icon={ConnectIcon} className='size-5' />,
     },
     {
       num: '3',
       title: t('Monitor'),
-      desc: t('Track usage, costs and performance with real-time analytics'),
+      desc: t(
+        'Check your wallet balance, send a short message in your app, and look for the request in Usage Logs.'
+      ),
       icon: <HugeiconsIcon icon={ChartAverageIcon} className='size-5' />,
     },
   ]

@@ -76,12 +76,6 @@ export function ServiceStatus() {
   )
 
   const gatewayReady = !statusQuery.loading && !statusQuery.error
-  const catalogReady =
-    !pricingQuery.isLoading &&
-    !pricingQuery.error &&
-    pricingQuery.models.length > 0
-  const metricsReady = !metricsQuery.isLoading && !metricsQuery.error
-  const allOperational = gatewayReady && catalogReady && metricsReady
   const averageSuccess = averageMetric(metrics, (model) => model.success_rate)
   const averageLatency = averageMetric(metrics, (model) => model.avg_latency_ms)
   const averageTps = averageMetric(metrics, (model) => model.avg_tps)
@@ -95,11 +89,11 @@ export function ServiceStatus() {
             <h1 className='font-serif text-3xl font-semibold sm:text-4xl'>
               {t('Service Status')}
             </h1>
-            <Badge variant={allOperational ? 'secondary' : 'warning'}>
-              {allOperational
-                ? t('All systems operational')
-                : t('Some systems are degraded')}
-            </Badge>
+            {pricingQuery.error && (
+              <Badge variant='warning'>
+                {t('Failed to fetch the catalog')}
+              </Badge>
+            )}
             <Badge variant='outline'>{t('Last 24 hours')}</Badge>
           </div>
           <p className='text-muted-foreground max-w-3xl text-sm leading-6'>

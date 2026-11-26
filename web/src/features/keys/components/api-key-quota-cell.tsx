@@ -60,10 +60,10 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
     remaining <= 0 ||
     (props.apiKey.expired_time !== -1 &&
       props.apiKey.expired_time * 1000 <= props.now)
-  let progressColor = 'text-emerald-500'
+  let progressColor = 'text-primary'
   if (isInactive) progressColor = 'text-muted-foreground/60'
-  else if (percentage <= 10) progressColor = 'text-rose-500'
-  else if (percentage <= 30) progressColor = 'text-amber-500'
+  else if (percentage <= 10) progressColor = 'text-destructive'
+  else if (percentage <= 30) progressColor = 'text-warning'
   const usageDescription = `${t('Used amount')} ${formattedUsed}`
   const remainingDescription = hasProgress
     ? `${t('Remaining')} ${formattedRemaining}; ${t('Remaining percentage')} ${formattedPercentage}%`
@@ -105,17 +105,15 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
               'Total = used + remaining. It is not an initial allocation or a periodic budget; changing the remaining quota changes the total and percentage.'
             )
       }
-      className={
-        props.variant === 'card' ? 'space-y-2.5' : 'max-w-45 space-y-1.5'
-      }
+      className={props.variant === 'card' ? 'space-y-1' : 'max-w-32 space-y-1'}
       triggerClassName={props.variant === 'card' ? 'py-0' : undefined}
       afterTrigger={
-        !props.apiKey.unlimited_quota && (
+        hasProgress && (
           <Progress
             value={percentage}
             aria-label={t('Remaining percentage')}
             className={cn(
-              'w-full [&_[data-slot=progress-indicator]]:bg-current',
+              'w-full [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:bg-current',
               progressColor
             )}
           />
@@ -125,45 +123,23 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
       <span
         data-slot='api-key-quota-values'
         className={cn(
-          'grid w-full min-w-0 items-baseline gap-x-2 gap-y-1 text-sm',
-          props.variant === 'card'
-            ? 'grid-cols-[auto_minmax(0,1fr)]'
-            : 'grid-cols-2'
+          'flex w-full min-w-0 items-baseline gap-2 text-sm',
+          props.variant === 'card' && 'justify-between'
         )}
       >
         {props.variant === 'card' && (
-          <span className='text-muted-foreground'>
-            {t('Remaining')}
-            <span className='ml-1'>({quotaUnit})</span>
+          <span className='text-muted-foreground text-xs'>
+            {t('Remaining')} <span>({quotaUnit})</span>
           </span>
         )}
         <span
           className={cn(
-            'min-w-0 truncate',
-            props.variant === 'card'
-              ? 'text-right text-sm leading-5 font-normal'
-              : 'text-left font-medium',
-            !props.apiKey.unlimited_quota && 'tabular-nums',
-            !props.apiKey.unlimited_quota &&
-              remaining < 0 &&
-              'text-destructive',
-            remaining === 0 &&
-              !props.apiKey.unlimited_quota &&
-              'text-muted-foreground'
+            'min-w-0 truncate font-medium tabular-nums',
+            props.apiKey.unlimited_quota && 'text-muted-foreground font-normal',
+            !props.apiKey.unlimited_quota && remaining < 0 && 'text-destructive'
           )}
         >
           {props.apiKey.unlimited_quota ? t('Unlimited') : formattedRemaining}
-        </span>
-        {props.variant === 'card' && (
-          <span className='text-muted-foreground'>{t('Used amount')}</span>
-        )}
-        <span
-          className={cn(
-            'text-muted-foreground min-w-0 truncate text-right tabular-nums',
-            props.variant === 'card' && 'text-sm leading-5 font-normal'
-          )}
-        >
-          {formattedUsed}
         </span>
       </span>
     </QuotaDetailsPopover>

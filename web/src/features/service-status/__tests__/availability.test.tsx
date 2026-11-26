@@ -112,14 +112,16 @@ describe('ServiceStatus', () => {
   test('shows measured performance and distinguishes models without traffic', () => {
     render(<ServiceStatus />)
 
-    expect(screen.getByText('All systems operational')).toBeInTheDocument()
+    expect(
+      screen.queryByText('All systems operational')
+    ).not.toBeInTheDocument()
     expect(screen.getByText('1 of 2 models')).toBeInTheDocument()
     expect(screen.getAllByText('100.00%').length).toBeGreaterThan(0)
     expect(screen.getAllByText('20.30s').length).toBeGreaterThan(0)
     expect(screen.getByText('No recent traffic')).toBeInTheDocument()
   })
 
-  test('reports degradation when the catalog check fails', () => {
+  test('identifies the failed catalog request', () => {
     usePricingDataMock.mockReturnValue({
       isLoading: false,
       error: new Error('offline'),
@@ -128,7 +130,7 @@ describe('ServiceStatus', () => {
 
     render(<ServiceStatus />)
 
-    expect(screen.getByText('Some systems are degraded')).toBeInTheDocument()
+    expect(screen.getByText('Failed to fetch the catalog')).toBeInTheDocument()
   })
 
   test('renders configured historical uptime monitors when available', () => {
