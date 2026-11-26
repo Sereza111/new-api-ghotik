@@ -2,15 +2,23 @@ package model
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 )
 
 func enableReferralRewardsForTest(t *testing.T) {
@@ -30,13 +38,145 @@ func enableReferralRewardsForTest(t *testing.T) {
 	paymentSetting.ComplianceTermsVersion = operation_setting.CurrentComplianceTermsVersion
 }
 
-func TestClaimTelegramChannelBonusCreditsLinkedUserExactlyOnce(t *testing.T) {
+func TestTelegramReferralPromotionDatabaseMatrix(t *testing.T) {
+	enableReferralRewardsForTest(t)
+	common.QuotaForInviter = 125_000
+
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			var dialector gorm.Dialector
+			switch dialect {
+			case "sqlite":
+				dialector = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := strings.TrimSpace(os.Getenv("TEST_MYSQL_DSN"))
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN is not configured")
+				}
+				dialector = mysql.Open(dsn)
+			case "postgres":
+				dsn := strings.TrimSpace(os.Getenv("TEST_POSTGRES_DSN"))
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN is not configured")
+				}
+				dialector = postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true})
+			}
+
+			prefix := fmt.Sprintf("tgpromo_%d_", time.Now().UnixNano())
+			db, err := gorm.Open(dialector, &gorm.Config{
+				NamingStrategy: schema.NamingStrategy{TablePrefix: prefix},
+			})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			sqlDB.SetMaxOpenConns(1)
+
+			testDB := db
+			if dialect == "postgres" {
+				testDB = db.Begin()
+				require.NoError(t, testDB.Error)
+				schemaName := fmt.Sprintf("tgpromo_%d", time.Now().UnixNano())
+				require.NoError(t, testDB.Exec("CREATE SCHEMA ?", clause.Table{Name: schemaName}).Error)
+				require.NoError(t, testDB.Exec("SET LOCAL search_path TO ?", clause.Table{Name: schemaName}).Error)
+			}
+
+			previousDB := DB
+			previousDatabaseType := common.MainDatabaseType()
+			DB = testDB
+			common.SetMainDatabaseType(common.DatabaseType(dialect))
+			t.Cleanup(func() {
+				DB = previousDB
+				common.SetMainDatabaseType(previousDatabaseType)
+				if dialect == "postgres" {
+					assert.NoError(t, testDB.Rollback().Error)
+				} else {
+					assert.NoError(t, testDB.Migrator().DropTable(&ReferralReward{}, &TelegramChannelBonus{}, &User{}))
+				}
+				assert.NoError(t, sqlDB.Close())
+			})
+
+			require.NoError(t, testDB.AutoMigrate(&User{}, &TelegramChannelBonus{}, &ReferralReward{}))
+			var version string
+			versionQuery := "SELECT version()"
+			if dialect == "sqlite" {
+				versionQuery = "SELECT sqlite_version()"
+			}
+			require.NoError(t, testDB.Raw(versionQuery).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+
+			inviter := User{Username: "matrix-inviter", Status: common.UserStatusEnabled, AffCode: "matrix-inviter"}
+			require.NoError(t, testDB.Create(&inviter).Error)
+			invitee := User{
+				Username: "matrix-invitee", Status: common.UserStatusEnabled, TelegramId: "matrix-telegram",
+				InviterId: inviter.Id, AffCode: "matrix-invitee",
+			}
+			require.NoError(t, testDB.Create(&invitee).Error)
+			bonus, err := ClaimTelegramChannelBonus(invitee.TelegramId, "@VL_API", 250_000)
+			require.NoError(t, err)
+			var heldInvitee User
+			require.NoError(t, testDB.First(&heldInvitee, invitee.Id).Error)
+			assert.Zero(t, heldInvitee.Quota)
+
+			now := time.Now().Unix()
+			require.NoError(t, testDB.Model(&ReferralReward{}).
+				Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, bonus.Id).
+				Update("available_at", now-1).Error)
+			_, changed, err := SettleDueTelegramPromotion(bonus.Id, now)
+			require.NoError(t, err)
+			require.True(t, changed)
+			_, changed, err = SettleDueTelegramPromotion(bonus.Id, now)
+			require.NoError(t, err)
+			assert.False(t, changed)
+			require.NoError(t, testDB.First(&heldInvitee, invitee.Id).Error)
+			assert.Equal(t, 250_000, heldInvitee.Quota)
+			var settledInviter User
+			require.NoError(t, testDB.First(&settledInviter, inviter.Id).Error)
+			assert.Equal(t, 125_000, settledInviter.AffQuota)
+			assert.Equal(t, 125_000, settledInviter.AffHistoryQuota)
+
+			revokedInvitee := User{
+				Username: "matrix-revoked", Status: common.UserStatusEnabled, TelegramId: "matrix-revoked-telegram",
+				InviterId: inviter.Id, AffCode: "matrix-revoked",
+			}
+			require.NoError(t, testDB.Create(&revokedInvitee).Error)
+			revokedBonus, err := ClaimTelegramChannelBonus(revokedInvitee.TelegramId, "@VL_API", 250_000)
+			require.NoError(t, err)
+			_, changed, err = RevokeTelegramChannelBonus(
+				revokedInvitee.TelegramId,
+				"@VL_API",
+				time.Unix(revokedBonus.CreatedAt, 0).Add(24*time.Hour),
+				telegramReferralQualificationWindow,
+			)
+			require.NoError(t, err)
+			require.True(t, changed)
+			require.NoError(t, testDB.First(&revokedInvitee, revokedInvitee.Id).Error)
+			assert.Zero(t, revokedInvitee.Quota)
+			require.NoError(t, testDB.First(&settledInviter, inviter.Id).Error)
+			assert.Equal(t, 125_000, settledInviter.AffQuota)
+			var revokedReward ReferralReward
+			require.NoError(t, testDB.Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, revokedBonus.Id).First(&revokedReward).Error)
+			assert.Equal(t, ReferralRewardStatusRevoked, revokedReward.Status)
+		})
+	}
+}
+
+func TestClaimTelegramChannelBonusHoldsRewardsAndDoesNotCreateLegacyLedgerOnRetry(t *testing.T) {
 	truncateTables(t)
+	enableReferralRewardsForTest(t)
+	common.QuotaForInviter = 125_000
+	inviter := User{
+		Username: "telegram-bonus-inviter",
+		Status:   common.UserStatusEnabled,
+		AffCode:  "telegram-bonus-inviter",
+	}
+	require.NoError(t, DB.Create(&inviter).Error)
 	user := User{
 		Username:   "telegram-bonus-user",
 		Password:   "password",
 		Status:     common.UserStatusEnabled,
 		TelegramId: "123456789",
+		InviterId:  inviter.Id,
+		AffCode:    "telegram-bonus-user",
 		Quota:      100,
 	}
 	require.NoError(t, DB.Create(&user).Error)
@@ -48,12 +188,32 @@ func TestClaimTelegramChannelBonusCreditsLinkedUserExactlyOnce(t *testing.T) {
 
 	var reloaded User
 	require.NoError(t, DB.First(&reloaded, user.Id).Error)
-	assert.Equal(t, 250_100, reloaded.Quota)
+	assert.Equal(t, 100, reloaded.Quota)
+	var promotion ReferralReward
+	require.NoError(t, DB.Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, bonus.Id).First(&promotion).Error)
+	assert.Equal(t, ReferralRewardStatusPending, promotion.Status)
+	assert.Equal(t, 125_000, promotion.RewardQuota)
 
 	_, err = ClaimTelegramChannelBonus(user.TelegramId, "@VL_API", 250_000)
 	assert.ErrorIs(t, err, ErrTelegramChannelBonusAlreadyClaimed)
 	require.NoError(t, DB.First(&reloaded, user.Id).Error)
-	assert.Equal(t, 250_100, reloaded.Quota)
+	assert.Equal(t, 100, reloaded.Quota)
+	var promotionCount int64
+	require.NoError(t, DB.Model(&ReferralReward{}).Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, bonus.Id).Count(&promotionCount).Error)
+	assert.EqualValues(t, 1, promotionCount)
+	var legacyCount int64
+	require.NoError(t, DB.Model(&ReferralReward{}).Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramSubscription, bonus.Id).Count(&legacyCount).Error)
+	assert.Zero(t, legacyCount)
+
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Update("telegram_id", "123456790").Error)
+	reboundBonus, err := ClaimTelegramChannelBonus("123456790", "@VL_API", 250_000)
+	require.ErrorIs(t, err, ErrTelegramChannelBonusAlreadyClaimed)
+	assert.Equal(t, bonus.Id, reboundBonus.Id)
+	assert.Equal(t, "123456789", reboundBonus.TelegramId)
+	require.NoError(t, DB.Model(&TelegramChannelBonus{}).Where("user_id = ?", user.Id).Count(&promotionCount).Error)
+	assert.EqualValues(t, 1, promotionCount)
+	require.NoError(t, DB.Model(&ReferralReward{}).Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramSubscription, bonus.Id).Count(&legacyCount).Error)
+	assert.Zero(t, legacyCount)
 }
 
 func TestClaimTelegramChannelBonusRequiresLinkedEnabledUser(t *testing.T) {
@@ -71,6 +231,17 @@ func TestClaimTelegramChannelBonusRequiresLinkedEnabledUser(t *testing.T) {
 	require.NoError(t, DB.Create(&user).Error)
 	_, err = ClaimTelegramChannelBonus(user.TelegramId, "@VL_API", 250_000)
 	assert.ErrorIs(t, err, ErrTelegramChannelBonusUserDisabled)
+
+	user = User{
+		Username:   "non-referral-telegram-bonus-user",
+		Password:   "password",
+		Status:     common.UserStatusEnabled,
+		TelegramId: "987654322",
+		AffCode:    "non-referral-telegram-bonus-user",
+	}
+	require.NoError(t, DB.Create(&user).Error)
+	_, err = ClaimTelegramChannelBonus(user.TelegramId, "@VL_API", 250_000)
+	assert.ErrorIs(t, err, ErrTelegramChannelBonusReferralRequired)
 }
 
 func TestRevokeTelegramChannelBonusWithinThirtyDaysDebitsExactlyOnce(t *testing.T) {
@@ -262,9 +433,12 @@ func TestTelegramReferralRewardQualifiesAndRevokesWithChannelBonus(t *testing.T)
 	bonus, err := ClaimTelegramChannelBonus(invitee.TelegramId, "@VL_API", 250_000)
 	require.NoError(t, err)
 	var reward ReferralReward
-	require.NoError(t, DB.Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramSubscription, bonus.Id).First(&reward).Error)
+	require.NoError(t, DB.Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, bonus.Id).First(&reward).Error)
 	assert.Equal(t, ReferralRewardStatusPending, reward.Status)
 	assert.Equal(t, 125_000, reward.RewardQuota)
+	var reloadedInvitee User
+	require.NoError(t, DB.First(&reloadedInvitee, invitee.Id).Error)
+	assert.Equal(t, 500_000, reloadedInvitee.Quota)
 	qualified, err := qualifiedReferralCount(DB, inviter.Id)
 	require.NoError(t, err)
 	assert.Zero(t, qualified)
@@ -274,9 +448,71 @@ func TestTelegramReferralRewardQualifiesAndRevokesWithChannelBonus(t *testing.T)
 	assert.True(t, changed)
 	require.NoError(t, DB.First(&reward, reward.Id).Error)
 	assert.Equal(t, ReferralRewardStatusRevoked, reward.Status)
+	require.NoError(t, DB.First(&reloadedInvitee, invitee.Id).Error)
+	assert.Equal(t, 500_000, reloadedInvitee.Quota)
 	qualified, err = qualifiedReferralCount(DB, inviter.Id)
 	require.NoError(t, err)
 	assert.Zero(t, qualified)
+}
+
+func TestSettleDueTelegramPromotionCreditsBothWalletsExactlyOnce(t *testing.T) {
+	truncateTables(t)
+	enableReferralRewardsForTest(t)
+	common.QuotaForInviter = 125_000
+
+	inviter := User{
+		Username: "promotion-settlement-inviter",
+		Status:   common.UserStatusEnabled,
+		AffCode:  "promotion-settlement-inviter",
+	}
+	require.NoError(t, DB.Create(&inviter).Error)
+	invitee := User{
+		Username:   "promotion-settlement-invitee",
+		Status:     common.UserStatusEnabled,
+		TelegramId: "promotion-settlement-telegram",
+		InviterId:  inviter.Id,
+		AffCode:    "promotion-settlement-invitee",
+		Quota:      100,
+	}
+	require.NoError(t, DB.Create(&invitee).Error)
+
+	bonus, err := ClaimTelegramChannelBonus(invitee.TelegramId, "@VL_API", 250_000)
+	require.NoError(t, err)
+	now := time.Now().Unix()
+	require.NoError(t, DB.Model(&ReferralReward{}).
+		Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, bonus.Id).
+		Update("available_at", now-1).Error)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", invitee.Id).Update("telegram_id", "").Error)
+
+	candidates, err := ListDueTelegramPromotions(now, 100)
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	assert.Equal(t, bonus.Id, candidates[0].BonusId)
+	assert.Equal(t, "promotion-settlement-telegram", candidates[0].TelegramId)
+
+	settlement, changed, err := SettleDueTelegramPromotion(bonus.Id, now)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assert.Equal(t, invitee.Id, settlement.InviteeId)
+	assert.Equal(t, inviter.Id, settlement.InviterId)
+	assert.Equal(t, 250_000, settlement.InviteeQuota)
+	assert.Equal(t, 125_000, settlement.InviterQuota)
+
+	_, changed, err = SettleDueTelegramPromotion(bonus.Id, now)
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	var reloadedInvitee User
+	require.NoError(t, DB.First(&reloadedInvitee, invitee.Id).Error)
+	assert.Equal(t, 250_100, reloadedInvitee.Quota)
+	var reloadedInviter User
+	require.NoError(t, DB.First(&reloadedInviter, inviter.Id).Error)
+	assert.Equal(t, 125_000, reloadedInviter.AffQuota)
+	assert.Equal(t, 125_000, reloadedInviter.AffHistoryQuota)
+	var reward ReferralReward
+	require.NoError(t, DB.Where("reward_type = ? AND source_id = ?", ReferralRewardTypeTelegramPromotion, bonus.Id).First(&reward).Error)
+	assert.Equal(t, ReferralRewardStatusAvailable, reward.Status)
+	assert.Equal(t, now, reward.SettledAt)
 }
 
 func TestTelegramReferralFailureRollsBackChannelBonusAndRetrySucceeds(t *testing.T) {
@@ -326,7 +562,7 @@ func TestTelegramReferralFailureRollsBackChannelBonusAndRetrySucceeds(t *testing
 	require.NoError(t, err)
 	assert.NotZero(t, bonus.Id)
 	require.NoError(t, DB.First(&reloaded, invitee.Id).Error)
-	assert.Equal(t, 250_100, reloaded.Quota)
+	assert.Equal(t, 100, reloaded.Quota)
 	require.NoError(t, DB.Model(&ReferralReward{}).Where("source_id = ?", bonus.Id).Count(&rewardCount).Error)
 	assert.EqualValues(t, 1, rewardCount)
 }
@@ -362,6 +598,26 @@ func TestRepeatedTelegramCallbacksReconcileMissingLedgerRows(t *testing.T) {
 	var reloaded User
 	require.NoError(t, DB.First(&reloaded, activeInvitee.Id).Error)
 	assert.Equal(t, 250_100, reloaded.Quota)
+
+	historicalInvitee := User{
+		Username:   "ledger-reconcile-historical",
+		Status:     common.UserStatusEnabled,
+		TelegramId: "ledger-reconcile-historical",
+		AffCode:    "ledger-reconcile-historical",
+		Quota:      250_100,
+	}
+	require.NoError(t, DB.Create(&historicalInvitee).Error)
+	historicalBonus := TelegramChannelBonus{
+		UserId: historicalInvitee.Id, TelegramId: historicalInvitee.TelegramId, Channel: "@VL_API",
+		QuotaAwarded: 250_000, CreatedAt: time.Now().Add(-24 * time.Hour).Unix(),
+	}
+	require.NoError(t, DB.Create(&historicalBonus).Error)
+	bonus, err = ClaimTelegramChannelBonus(historicalInvitee.TelegramId, "@VL_API", 250_000)
+	require.ErrorIs(t, err, ErrTelegramChannelBonusAlreadyClaimed)
+	assert.Equal(t, historicalBonus.Id, bonus.Id)
+	var historicalRewardCount int64
+	require.NoError(t, DB.Model(&ReferralReward{}).Where("source_id = ?", historicalBonus.Id).Count(&historicalRewardCount).Error)
+	assert.Zero(t, historicalRewardCount)
 
 	revokedInvitee := User{
 		Username:   "ledger-reconcile-revoked",
@@ -433,7 +689,7 @@ func TestTelegramReferralRevocationFailureRollsBackAndRetrySucceeds(t *testing.T
 	assert.Equal(t, ReferralRewardStatusPending, reward.Status)
 	var reloaded User
 	require.NoError(t, DB.First(&reloaded, invitee.Id).Error)
-	assert.Equal(t, 250_100, reloaded.Quota)
+	assert.Equal(t, 100, reloaded.Quota)
 
 	require.NoError(t, DB.Callback().Update().Remove(callbackName))
 	callbackRegistered = false
@@ -450,6 +706,14 @@ func TestTelegramReferralRevocationFailureRollsBackAndRetrySucceeds(t *testing.T
 
 func TestReferralOverviewSettlesMatureRewardExactlyOnce(t *testing.T) {
 	truncateTables(t)
+	originalQuotaPerUnit := common.QuotaPerUnit
+	originalChannelAmount := setting.TelegramChannelBonusAmountUSD
+	t.Cleanup(func() {
+		common.QuotaPerUnit = originalQuotaPerUnit
+		setting.TelegramChannelBonusAmountUSD = originalChannelAmount
+	})
+	common.QuotaPerUnit = 100_000
+	setting.TelegramChannelBonusAmountUSD = 1
 	inviter := User{Username: "overview-inviter", Status: common.UserStatusEnabled, AffCode: "overview-inviter"}
 	require.NoError(t, DB.Create(&inviter).Error)
 	invitee := User{Username: "overview-invitee", Status: common.UserStatusEnabled, InviterId: inviter.Id, AffCode: "overview-invitee"}
@@ -469,15 +733,19 @@ func TestReferralOverviewSettlesMatureRewardExactlyOnce(t *testing.T) {
 	overview, err := GetReferralOverview(inviter.Id)
 	require.NoError(t, err)
 	assert.Equal(t, "overview-inviter", overview.ReferralCode)
+	assert.Regexp(t, `^\d{16}$`, overview.MembershipCardNumber)
 	assert.Equal(t, 1, overview.RegisteredCount)
 	assert.Equal(t, 1, overview.QualifiedCount)
 	assert.Equal(t, 125_000, overview.AvailableQuota)
 	assert.Zero(t, overview.PendingQuota)
 	assert.Equal(t, 125_000, overview.LifetimeQuota)
+	assert.Equal(t, 100_000, overview.InviteeRewardQuota)
+	assert.Equal(t, 30, overview.QualificationDays)
 	assert.Equal(t, "starter", overview.Level.Code)
 
 	overview, err = GetReferralOverview(inviter.Id)
 	require.NoError(t, err)
+	assert.Equal(t, referralMembershipCardNumber(inviter.Id, "overview-inviter"), overview.MembershipCardNumber)
 	assert.Equal(t, 125_000, overview.AvailableQuota)
 	assert.Equal(t, 125_000, overview.LifetimeQuota)
 }

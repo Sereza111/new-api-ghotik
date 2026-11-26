@@ -29,6 +29,7 @@ import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
 
 type SystemBrandProps = {
+  homeUrl?: string
   defaultName?: string
   defaultVersion?: string
   /**
@@ -58,27 +59,25 @@ export function SystemBrand(props: SystemBrandProps) {
   if (variant === 'inline') {
     return (
       <Link
-        to='/'
-        aria-label={t('Go to home')}
+        to={props.homeUrl ?? '/'}
+        aria-label={`VL API · ${t('Go to home')}`}
         className={cn(
-          'text-foreground inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium transition-colors outline-none select-none',
+          'text-foreground inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-sm font-medium transition-colors outline-none select-none',
           'hover:bg-accent focus-visible:ring-ring/40 focus-visible:ring-2'
         )}
       >
-        <div className='flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-md'>
+        <div
+          data-slot='vl-brand-mark'
+          className='bg-primary/10 flex size-8 shrink-0 items-center justify-center rounded-lg'
+        >
           <img
             src='/service-mark.svg?v=2'
             alt='VL'
             className='size-6 object-contain'
           />
         </div>
-        <span className='shrink-0 font-serif text-lg'>VL</span>
-        <span className='bg-border h-4 w-px shrink-0' aria-hidden='true' />
-        <div className='ring-border flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-sm ring-1'>
-          <img src={logo} alt={t('Logo')} className='size-full object-cover' />
-        </div>
-        <span className='text-muted-foreground max-w-[9rem] min-w-0 truncate font-sans text-xs'>
-          {name}
+        <span className='truncate font-serif text-base leading-none font-semibold'>
+          VL API
         </span>
       </Link>
     )

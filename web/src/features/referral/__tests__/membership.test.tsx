@@ -19,17 +19,28 @@ For commercial licensing, please contact support@quantumnous.com
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 
+import { useAuthStore } from '@/stores/auth-store'
+
 import { ReferralSummary } from '../components/referral-summary'
 import type { ReferralOverview } from '../types'
 
+const campaign = {
+  telegram_channel_bonus_enabled: true,
+  telegram_bot_name: '@TestBonusBot',
+  telegram_channel_url: 'https://t.me/TestChannel',
+}
+
 const overview: ReferralOverview = {
   referral_code: 'member-test',
+  membership_card_number: '4815162342000001',
   registered_count: 9,
   qualified_count: 7,
   available_quota: 500000,
   pending_quota: 0,
   lifetime_quota: 500000,
   channel_reward_quota: 500000,
+  invitee_reward_quota: 500000,
+  qualification_days: 30,
   topup_reward_percent: 5,
   level: {
     code: 'bronze',
@@ -42,10 +53,77 @@ const overview: ReferralOverview = {
 }
 
 describe('referral membership', () => {
+  test('renders the member number as four stable groups without replacing the referral code', () => {
+    render(
+      <ReferralSummary
+        overview={overview}
+        status={campaign}
+        referralLink='https://example.com/sign-up?aff=member-test'
+        onTransfer={vi.fn()}
+        transferDisabled={false}
+      />
+    )
+
+    expect(screen.getByText('4815 1623 4200 0001')).toBeInTheDocument()
+    expect(screen.getByText('member-test')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: /for you \+ .* for your friend/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Rewards are credited only after 30 days of uninterrupted Telegram subscription.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  test('tracks pointer light and returns the card to rest when the pointer leaves', () => {
+    render(
+      <ReferralSummary
+        overview={overview}
+        status={campaign}
+        referralLink='https://example.com/sign-up?aff=member-test'
+        onTransfer={vi.fn()}
+        transferDisabled={false}
+      />
+    )
+
+    const card = screen.getByLabelText('Bronze membership card')
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 50,
+      top: 50,
+      right: 300,
+      bottom: 150,
+      left: 100,
+      width: 200,
+      height: 100,
+      toJSON: () => ({}),
+    })
+
+    fireEvent.pointerMove(card, {
+      pointerType: 'mouse',
+      clientX: 150,
+      clientY: 75,
+    })
+    expect(card.style.getPropertyValue('--referral-card-rotate-x')).toBe(
+      '1.75deg'
+    )
+    expect(card.style.getPropertyValue('--referral-card-rotate-y')).toBe(
+      '-2.25deg'
+    )
+    expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('25%')
+
+    fireEvent.pointerLeave(card)
+    expect(card.style.getPropertyValue('--referral-card-rotate-x')).toBe('0deg')
+    expect(card.style.getPropertyValue('--referral-card-rotate-y')).toBe('0deg')
+    expect(card.style.getPropertyValue('--referral-card-glare-x')).toBe('50%')
+  })
+
   test('shows current and future levels with the next target supplied by the server', () => {
     render(
       <ReferralSummary
         overview={overview}
+        status={campaign}
         referralLink='https://example.com/sign-up?aff=member-test'
         onTransfer={vi.fn()}
         transferDisabled={false}
@@ -110,6 +188,51 @@ describe('referral membership', () => {
     rerender(<ReferralSummary {...props} transferDisabled={false} />)
     fireEvent.click(screen.getByRole('button', { name: 'Transfer to Balance' }))
     expect(transfer).toHaveBeenCalledOnce()
+  })
+
+  test('opens the official bot directly on the bonus verification step', () => {
+    useAuthStore
+      .getState()
+      .auth.setUser({
+        id: 7,
+        role: 1,
+        username: 'invitee',
+        inviter_id: 1,
+        telegram_id: '42',
+      })
+    render(
+      <ReferralSummary
+        overview={overview}
+        status={campaign}
+        referralLink='https://example.com/sign-up?aff=member-test'
+        onTransfer={vi.fn()}
+        transferDisabled={false}
+      />
+    )
+
+    expect(
+      screen.getByRole('link', { name: 'Check bonus in Telegram' })
+    ).toHaveAttribute('href', 'https://t.me/TestBonusBot?start=bonus')
+    expect(
+      screen.getByRole('link', { name: 'Telegram channel' })
+    ).toHaveAttribute('href', 'https://t.me/TestChannel')
+  })
+
+  test('hides the inactive subscription offer and keeps referrals available', () => {
+    render(
+      <ReferralSummary
+        overview={overview}
+        status={{ ...campaign, telegram_channel_bonus_enabled: false }}
+        referralLink='https://example.com/sign-up?aff=member-test'
+        onTransfer={vi.fn()}
+        transferDisabled
+      />
+    )
+    expect(screen.queryByText('Referral offer')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Check bonus in Telegram' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Your referral link')).toBeVisible()
   })
 
   test('keeps an unknown server level visible without inventing its position in the ladder', () => {

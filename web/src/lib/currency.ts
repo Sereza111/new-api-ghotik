@@ -368,6 +368,86 @@ export function getCurrencyDisplay() {
   return { config, meta }
 }
 
+/** Express the configured decimal (including scientific notation) as a ratio. */
+function decimalRatio(value: number): [bigint, bigint] {
+  const [mantissa, exponent = '0'] = String(value).split('e')
+  const [integer, fraction = ''] = mantissa.split('.')
+  const scale = fraction.length - Number(exponent)
+  const coefficient = BigInt(integer + fraction)
+  return scale >= 0
+    ? [coefficient, 10n ** BigInt(scale)]
+    : [coefficient * 10n ** BigInt(-scale), 1n]
+}
+
+/** Display adjacent persisted balances distinctly, including signed int64 quotas. */
+export function formatWalletBalance(
+  quota: number | undefined,
+  exactQuota?: string,
+  locales?: Intl.LocalesArgument
+): string {
+  let units: bigint
+  if (typeof exactQuota === 'string' && /^-?\d{1,19}$/.test(exactQuota)) {
+    units = BigInt(exactQuota)
+  } else if (quota !== undefined && Number.isInteger(quota)) {
+    units = BigInt(quota)
+  } else {
+    return '-'
+  }
+
+  const { config, meta } = getCurrencyDisplay()
+  if (meta.kind === 'tokens') return units.toString()
+  if (
+    !Number.isFinite(config.quotaPerUnit) ||
+    !Number.isFinite(meta.exchangeRate)
+  ) {
+    return '-'
+  }
+
+  const [rate, rateDivisor] = decimalRatio(meta.exchangeRate)
+  const [quotaPerUnit, quotaDivisor] = decimalRatio(config.quotaPerUnit)
+  const denominator = rateDivisor * quotaPerUnit
+  const magnitude = (units < 0n ? -units : units) * rate * quotaDivisor
+  // A terminating decimal's reduced denominator has only factors of 2 and 5.
+  // Its bit length bounds the number of decimal places needed for exact division.
+  let places = denominator.toString(2).length
+  let scale = 10n ** BigInt(places)
+  if ((magnitude * scale) % denominator !== 0n) {
+    // A recurring fraction needs enough decimals to distinguish adjacent quotas.
+    places = Math.max(6, denominator.toString().length)
+    scale = 10n ** BigInt(places)
+  }
+  const rounded = (magnitude * scale + denominator / 2n) / denominator
+  const whole = rounded / scale
+  const fraction = (rounded % scale)
+    .toString()
+    .padStart(places, '0')
+    .replace(/0+$/, '')
+  let signedWhole: bigint | number = whole
+  if (units < 0n) signedWhole = whole === 0n ? -0 : -whole
+
+  const formatter = new Intl.NumberFormat(locales, {
+    ...(meta.kind === 'currency' && {
+      style: 'currency',
+      currency: meta.currencyCode,
+      currencyDisplay: 'narrowSymbol',
+    }),
+    minimumFractionDigits: fraction ? 1 : 0,
+    maximumFractionDigits: fraction ? 1 : 0,
+  })
+  // Let Intl position signs, grouping, symbols and decimal separators. A leading
+  // 1 preserves fractional zeros when localizing arbitrarily long digit strings.
+  const parts = formatter.formatToParts(signedWhole)
+  const decimal = parts
+    .map((part) => {
+      if (part.type !== 'fraction') return part.value
+      return new Intl.NumberFormat(locales, { useGrouping: false })
+        .format(BigInt(`1${fraction}`))
+        .replace(/^./u, '')
+    })
+    .join('')
+  return meta.kind === 'custom' ? `${meta.symbol} ${decimal}` : decimal
+}
+
 /**
  * Format a USD amount according to the admin-configured display settings.
  *

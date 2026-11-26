@@ -45,7 +45,7 @@ vi.mock('@/hooks/use-system-config', () => ({
 }))
 
 describe('SystemBrand', () => {
-  test('keeps attribution while making the VL mark prominent in the app header', () => {
+  test('shows one VL API identity in the app header', () => {
     render(<SystemBrand variant='inline' />)
 
     const mark = document.querySelector('[data-slot="vl-brand-mark"]')
@@ -54,7 +54,12 @@ describe('SystemBrand', () => {
     expect(mark).toHaveClass('size-8')
     expect(mark).toHaveClass('shrink-0')
     expect(vlLogo).toHaveClass('size-6')
-    expect(screen.getByText('VL')).toBeVisible()
-    expect(screen.getByText('New API')).toBeVisible()
+    expect(screen.getByText('VL API')).toBeVisible()
+    expect(screen.getByRole('link', { name: /VL API/ })).toHaveAttribute(
+      'href',
+      '/'
+    )
+    expect(screen.getByRole('link')).toHaveTextContent(/^VL API$/)
+    expect(screen.getByRole('link').querySelectorAll('img')).toHaveLength(1)
   })
 })

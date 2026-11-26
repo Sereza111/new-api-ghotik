@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { transferAffiliateQuota } from '@/features/wallet/api'
 import { TransferDialog } from '@/features/wallet/components/dialogs/transfer-dialog'
 import { generateAffiliateLink } from '@/features/wallet/lib'
+import { useStatus } from '@/hooks/use-status'
 import { getSelf } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
@@ -25,6 +26,7 @@ import { ReferralSummary } from './components/referral-summary'
 
 export function Referral() {
   const { t } = useTranslation()
+  const { status } = useStatus()
   const queryClient = useQueryClient()
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
 
@@ -86,6 +88,7 @@ export function Referral() {
         <ReferralSummary
           overview={overview}
           referralLink={referralLink}
+          status={status?.data ?? status}
           onTransfer={() => setTransferDialogOpen(true)}
           transferDisabled={overview.available_quota <= 0}
         />

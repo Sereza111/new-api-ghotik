@@ -1405,23 +1405,20 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	if err := common.ValidateWalletQuota(quota); err != nil {
 		return err
 	}
-	if err := increaseUserQuota(id, quota); err != nil {
-		return err
-	}
-	if cacheErr := invalidateUserCache(id); cacheErr != nil {
-		common.SysLog(common.LogText("failed to invalidate user quota cache after durable credit: %s", cacheErr.Error()))
-	}
-	return nil
+	return increaseUserQuota(id, quota, common.MaxWalletQuota)
 }
 
-func increaseUserQuota(id int, quota int) (err error) {
+func increaseUserQuota(id, quota, ceiling int) error {
 	result := DB.Model(&User{}).
-		Where("id = ? AND quota <= ?", id, common.MaxWalletQuota-quota).
+		Where("id = ? AND quota <= ?", id, ceiling-quota).
 		Update("quota", gorm.Expr("quota + ?", quota))
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected == 1 {
+		if cacheErr := invalidateUserCache(id); cacheErr != nil {
+			common.SysLog(common.LogText("failed to invalidate user quota cache after durable credit: %s", cacheErr.Error()))
+		}
 		return nil
 	}
 	var count int64

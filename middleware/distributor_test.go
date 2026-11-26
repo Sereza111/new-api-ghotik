@@ -3,6 +3,8 @@ package middleware
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -115,6 +117,72 @@ func TestDistributeAppliesRoutingSourceBeforeTokenFallback(t *testing.T) {
 				assert.Equal(t, preferredID, common.GetContextKeyInt(ctx, constant.ContextKeyChannelId))
 				assert.Equal(t, "premium", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
 			}
+		})
+	}
+}
+
+func TestDistributePlaygroundImageGroup(t *testing.T) {
+	const imageModel = "gpt-image-2"
+	preferredID, _ := setupRoutingSourceDistributorTest(t, imageModel)
+	require.NoError(t, i18n.Init())
+
+	for _, tt := range []struct {
+		name          string
+		path          string
+		group         string
+		multipartEdit bool
+		wantStatus    int
+	}{
+		{name: "generation uses selected group", path: "/pg/images/generations", group: "premium", wantStatus: http.StatusNoContent},
+		{name: "edit uses selected group", path: "/pg/images/edits", group: "premium", wantStatus: http.StatusNoContent},
+		{name: "multipart edit uses selected group", path: "/pg/images/edits", group: "premium", multipartEdit: true, wantStatus: http.StatusNoContent},
+		{name: "generation rejects unauthorized group", path: "/pg/images/generations", group: "private", wantStatus: http.StatusForbidden},
+		{name: "edit rejects unauthorized group", path: "/pg/images/edits", group: "private", wantStatus: http.StatusForbidden},
+		{name: "omitted group uses session group", path: "/pg/images/generations", wantStatus: http.StatusServiceUnavailable},
+		{name: "external API uses token group", path: "/v1/images/generations", group: "premium", wantStatus: http.StatusServiceUnavailable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var body bytes.Buffer
+			contentType := "application/json"
+			if tt.multipartEdit {
+				writer := multipart.NewWriter(&body)
+				require.NoError(t, writer.WriteField("model", imageModel))
+				require.NoError(t, writer.WriteField("group", tt.group))
+				image, err := writer.CreateFormFile("image", "input.png")
+				require.NoError(t, err)
+				_, err = io.WriteString(image, "sample image contents")
+				require.NoError(t, err)
+				require.NoError(t, writer.Close())
+				contentType = writer.FormDataContentType()
+			} else {
+				payload := ModelRequest{Model: imageModel, Group: tt.group}
+				encoded, err := common.Marshal(payload)
+				require.NoError(t, err)
+				body.Write(encoded)
+			}
+			wantBody := body.String()
+			request := httptest.NewRequest(http.MethodPost, tt.path, &body)
+			request.Header.Set("Content-Type", contentType)
+			recorder := httptest.NewRecorder()
+			router := gin.New()
+			router.POST(tt.path, func(c *gin.Context) {
+				defer common.CleanupBodyStorage(c)
+				common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+				common.SetContextKey(c, constant.ContextKeyTokenGroup, "default")
+				c.Next()
+			}, Distribute(), func(c *gin.Context) {
+				assert.Equal(t, http.StatusNoContent, tt.wantStatus)
+				assert.Equal(t, preferredID, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
+				assert.Equal(t, tt.group, common.GetContextKeyString(c, constant.ContextKeyUsingGroup))
+				data, err := io.ReadAll(c.Request.Body)
+				require.NoError(t, err)
+				assert.Equal(t, wantBody, string(data))
+				c.Status(http.StatusNoContent)
+			})
+			router.ServeHTTP(recorder, request)
+
+			assert.Equal(t, tt.wantStatus, recorder.Code, recorder.Body.String())
 		})
 	}
 }

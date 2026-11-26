@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
-import { getSelf } from '@/lib/api'
+import { refreshAccountUsage } from '@/lib/account-usage'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
@@ -27,7 +28,6 @@ import {
   dispatchSelectedPayment,
 } from './lib'
 import type {
-  UserWalletData,
   PaymentMethod,
   PresetAmount,
   CreemProduct,
@@ -40,7 +40,7 @@ interface WalletProps {
 
 export function Wallet(props: WalletProps) {
   const { t } = useTranslation()
-  const [user, setUser] = useState<UserWalletData | null>(null)
+  const user = useAuthStore((state) => state.auth.user)
   const [userLoading, setUserLoading] = useState(true)
   const [topupAmount, setTopupAmount] = useState(0)
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
@@ -85,13 +85,13 @@ export function Wallet(props: WalletProps) {
   const fetchUser = useCallback(async () => {
     try {
       setUserLoading(true)
-      const response = await getSelf()
-      if (response.success && response.data) {
-        setUser(response.data as UserWalletData)
-      }
+      await refreshAccountUsage()
     } catch (error) {
       // eslint-disable-next-line no-console
-      console.error('Failed to fetch user data:', error)
+      console.error(
+        'Failed to fetch user data:',
+        error instanceof Error ? error.message : 'Request failed'
+      )
     } finally {
       setUserLoading(false)
     }

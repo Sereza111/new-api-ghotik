@@ -1,11 +1,15 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/shopspring/decimal"
@@ -15,6 +19,7 @@ import (
 
 const (
 	ReferralRewardTypeTelegramSubscription = "telegram_subscription"
+	ReferralRewardTypeTelegramPromotion    = "telegram_referral_promotion"
 	ReferralRewardTypeTopUpCommission      = "topup_commission"
 
 	ReferralRewardStatusPending   = "pending"
@@ -110,9 +115,13 @@ func ResolveReferralLevel(qualifiedCount int) ReferralLevel {
 func qualifiedReferralCount(query *gorm.DB, inviterId int) (int, error) {
 	var count int64
 	err := query.Model(&ReferralReward{}).
-		Where("inviter_id = ? AND reward_type = ? AND status = ?", inviterId, ReferralRewardTypeTelegramSubscription, ReferralRewardStatusAvailable).
+		Where("inviter_id = ? AND reward_type IN ? AND status = ?", inviterId, telegramReferralRewardTypes(), ReferralRewardStatusAvailable).
 		Count(&count).Error
 	return int(count), err
+}
+
+func telegramReferralRewardTypes() []string {
+	return []string{ReferralRewardTypeTelegramSubscription, ReferralRewardTypeTelegramPromotion}
 }
 
 func GetUserReferralLevel(userId int) (ReferralLevel, error) {
@@ -127,21 +136,35 @@ func GetUserReferralLevel(userId int) (ReferralLevel, error) {
 }
 
 func createTelegramReferralRewardWithTx(tx *gorm.DB, user *User, bonus *TelegramChannelBonus) error {
-	if user.InviterId <= 0 {
+	return createTelegramRewardWithTx(tx, user, bonus, ReferralRewardTypeTelegramSubscription, false)
+}
+
+func createTelegramPromotionRewardWithTx(tx *gorm.DB, user *User, bonus *TelegramChannelBonus) error {
+	return createTelegramRewardWithTx(tx, user, bonus, ReferralRewardTypeTelegramPromotion, true)
+}
+
+func createTelegramRewardWithTx(tx *gorm.DB, user *User, bonus *TelegramChannelBonus, rewardType string, referralRequired bool) error {
+	if user.InviterId <= 0 || user.InviterId == user.Id {
+		if referralRequired {
+			return ErrTelegramChannelBonusReferralRequired
+		}
 		return nil
-	}
-	if user.InviterId == user.Id {
-		return errors.New("self referral is not allowed")
 	}
 
 	var inviter User
 	if err := tx.Select("id", "status").Where("id = ?", user.InviterId).First(&inviter).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if referralRequired {
+				return ErrTelegramChannelBonusReferralRequired
+			}
 			return nil
 		}
 		return err
 	}
 	if inviter.Status != common.UserStatusEnabled {
+		if referralRequired {
+			return ErrTelegramChannelBonusReferralRequired
+		}
 		return nil
 	}
 
@@ -160,7 +183,7 @@ func createTelegramReferralRewardWithTx(tx *gorm.DB, user *User, bonus *Telegram
 	}).Create(&ReferralReward{
 		InviterId:   user.InviterId,
 		InviteeId:   user.Id,
-		RewardType:  ReferralRewardTypeTelegramSubscription,
+		RewardType:  rewardType,
 		SourceId:    bonus.Id,
 		RewardQuota: rewardQuota,
 		Status:      ReferralRewardStatusPending,
@@ -171,7 +194,7 @@ func createTelegramReferralRewardWithTx(tx *gorm.DB, user *User, bonus *Telegram
 
 func revokeTelegramReferralRewardWithTx(tx *gorm.DB, bonusId int, now int64, reason string) error {
 	return tx.Model(&ReferralReward{}).
-		Where("reward_type = ? AND source_id = ? AND status = ?", ReferralRewardTypeTelegramSubscription, bonusId, ReferralRewardStatusPending).
+		Where("reward_type IN ? AND source_id = ? AND status = ?", telegramReferralRewardTypes(), bonusId, ReferralRewardStatusPending).
 		Updates(map[string]any{
 			"status":            ReferralRewardStatusRevoked,
 			"revoked_at":        now,
@@ -194,6 +217,236 @@ func reconcileTelegramReferralRewardWithTx(tx *gorm.DB, user *User, bonus *Teleg
 		reason = "left_channel"
 	}
 	return revokeTelegramReferralRewardWithTx(tx, bonus.Id, bonus.RevokedAt, reason)
+}
+
+type TelegramPromotionCandidate struct {
+	BonusId     int    `json:"bonus_id"`
+	TelegramId  string `json:"telegram_id"`
+	Channel     string `json:"channel"`
+	AvailableAt int64  `json:"available_at"`
+}
+
+type TelegramPromotionSettlement struct {
+	InviteeId    int
+	InviterId    int
+	InviteeQuota int
+	InviterQuota int
+}
+
+func HasDueTelegramPromotions(now int64) bool {
+	if now <= 0 {
+		return false
+	}
+	var count int64
+	if err := DB.Model(&ReferralReward{}).
+		Where("reward_type = ? AND status = ? AND available_at <= ?", ReferralRewardTypeTelegramPromotion, ReferralRewardStatusPending, now).
+		Count(&count).Error; err != nil {
+		common.SysError(common.LogText("failed to count due Telegram referral promotions: %v", err))
+		return false
+	}
+	return count > 0
+}
+
+func ListDueTelegramPromotions(now int64, limit int) ([]TelegramPromotionCandidate, error) {
+	if now <= 0 {
+		return nil, errors.New("invalid Telegram promotion maturity time")
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	candidates := make([]TelegramPromotionCandidate, 0)
+	err := DB.Model(&ReferralReward{}).
+		Select("telegram_channel_bonuses.id AS bonus_id, telegram_channel_bonuses.telegram_id, telegram_channel_bonuses.channel, referral_rewards.available_at").
+		Joins("JOIN telegram_channel_bonuses ON telegram_channel_bonuses.id = referral_rewards.source_id").
+		Where("referral_rewards.reward_type = ? AND referral_rewards.status = ? AND referral_rewards.available_at <= ? AND telegram_channel_bonuses.revoked_at = ?", ReferralRewardTypeTelegramPromotion, ReferralRewardStatusPending, now, 0).
+		Order("referral_rewards.id ASC").
+		Limit(limit).
+		Scan(&candidates).Error
+	return candidates, err
+}
+
+func RevokeDueTelegramPromotion(bonusId int, now int64, reason string) (bool, error) {
+	if bonusId <= 0 || now <= 0 || strings.TrimSpace(reason) == "" {
+		return false, errors.New("invalid Telegram promotion revocation")
+	}
+	changed := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var bonus TelegramChannelBonus
+		if err := lockForUpdate(tx).First(&bonus, bonusId).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		var reward ReferralReward
+		if err := lockForUpdate(tx).
+			Where("reward_type = ? AND source_id = ? AND status = ?", ReferralRewardTypeTelegramPromotion, bonus.Id, ReferralRewardStatusPending).
+			First(&reward).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if reward.AvailableAt > now {
+			return nil
+		}
+		if err := revokeTelegramPromotionWithTx(tx, &bonus, &reward, now, reason); err != nil {
+			return err
+		}
+		changed = true
+		return nil
+	})
+	return changed, err
+}
+
+func SettleDueTelegramPromotion(bonusId int, now int64) (*TelegramPromotionSettlement, bool, error) {
+	if bonusId <= 0 || now <= 0 {
+		return nil, false, errors.New("invalid Telegram promotion settlement")
+	}
+	settlement := &TelegramPromotionSettlement{}
+	changed := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var bonus TelegramChannelBonus
+		if err := lockForUpdate(tx).First(&bonus, bonusId).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		var reward ReferralReward
+		if err := lockForUpdate(tx).
+			Where("reward_type = ? AND source_id = ? AND status = ?", ReferralRewardTypeTelegramPromotion, bonus.Id, ReferralRewardStatusPending).
+			First(&reward).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if reward.AvailableAt > now {
+			return nil
+		}
+		if bonus.RevokedAt != 0 {
+			reason := strings.TrimSpace(bonus.RevocationReason)
+			if reason == "" {
+				reason = "left_channel"
+			}
+			revokedAt := bonus.RevokedAt
+			if revokedAt <= 0 {
+				revokedAt = now
+			}
+			return revokeTelegramPromotionWithTx(tx, &bonus, &reward, revokedAt, reason)
+		}
+		if bonus.QuotaAwarded <= 0 || bonus.QuotaAwarded > common.MaxWalletQuota || reward.RewardQuota < 0 || reward.RewardQuota > common.MaxWalletQuota {
+			return revokeTelegramPromotionWithTx(tx, &bonus, &reward, now, "invalid_reward_quota")
+		}
+
+		userIds := []int{reward.InviterId, reward.InviteeId}
+		if userIds[0] > userIds[1] {
+			userIds[0], userIds[1] = userIds[1], userIds[0]
+		}
+		var users []User
+		if err := lockForUpdate(tx).Where("id IN ?", userIds).Order("id ASC").Find(&users).Error; err != nil {
+			return err
+		}
+		usersById := make(map[int]*User, len(users))
+		for index := range users {
+			usersById[users[index].Id] = &users[index]
+		}
+		inviter := usersById[reward.InviterId]
+		invitee := usersById[reward.InviteeId]
+		if inviter == nil || invitee == nil || inviter.Status != common.UserStatusEnabled || invitee.Status != common.UserStatusEnabled {
+			return revokeTelegramPromotionWithTx(tx, &bonus, &reward, now, "account_unavailable")
+		}
+		if invitee.Quota > common.MaxWalletQuota-bonus.QuotaAwarded || inviter.AffQuota > common.MaxWalletQuota-reward.RewardQuota || inviter.AffHistoryQuota > common.MaxWalletQuota-reward.RewardQuota {
+			return revokeTelegramPromotionWithTx(tx, &bonus, &reward, now, "wallet_limit")
+		}
+
+		inviteeResult := tx.Model(&User{}).Where("id = ? AND status = ?", invitee.Id, common.UserStatusEnabled).
+			Update("quota", invitee.Quota+bonus.QuotaAwarded)
+		if inviteeResult.Error != nil {
+			return inviteeResult.Error
+		}
+		if inviteeResult.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		if reward.RewardQuota > 0 {
+			inviterResult := tx.Model(&User{}).Where("id = ? AND status = ?", inviter.Id, common.UserStatusEnabled).
+				Updates(map[string]any{
+					"aff_quota":   inviter.AffQuota + reward.RewardQuota,
+					"aff_history": inviter.AffHistoryQuota + reward.RewardQuota,
+				})
+			if inviterResult.Error != nil {
+				return inviterResult.Error
+			}
+			if inviterResult.RowsAffected != 1 {
+				return gorm.ErrRecordNotFound
+			}
+		}
+		rewardResult := tx.Model(&ReferralReward{}).
+			Where("id = ? AND status = ?", reward.Id, ReferralRewardStatusPending).
+			Updates(map[string]any{
+				"status":     ReferralRewardStatusAvailable,
+				"settled_at": now,
+			})
+		if rewardResult.Error != nil {
+			return rewardResult.Error
+		}
+		if rewardResult.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+
+		settlement.InviteeId = invitee.Id
+		settlement.InviterId = inviter.Id
+		settlement.InviteeQuota = bonus.QuotaAwarded
+		settlement.InviterQuota = reward.RewardQuota
+		changed = true
+		return nil
+	})
+	if err != nil || !changed {
+		return settlement, changed, err
+	}
+	syncCreditUserQuotaCache(settlement.InviteeId, settlement.InviteeQuota, "Telegram referral promotion")
+	RecordLog(settlement.InviteeId, LogTypeSystem, common.NewMessage(
+		"Invitation code bonus {{quota}}",
+		map[string]any{"quota": logger.FormatQuota(settlement.InviteeQuota)},
+	))
+	return settlement, true, nil
+}
+
+func revokeTelegramPromotionWithTx(tx *gorm.DB, bonus *TelegramChannelBonus, reward *ReferralReward, now int64, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return errors.New("Telegram promotion revocation reason is required")
+	}
+	bonusResult := tx.Model(&TelegramChannelBonus{}).
+		Where("id = ? AND revoked_at = ?", bonus.Id, 0).
+		Updates(map[string]any{
+			"revoked_at":        now,
+			"revocation_reason": reason,
+		})
+	if bonusResult.Error != nil {
+		return bonusResult.Error
+	}
+	if bonusResult.RowsAffected == 1 {
+		bonus.RevokedAt = now
+		bonus.RevocationReason = reason
+	}
+	rewardResult := tx.Model(&ReferralReward{}).
+		Where("id = ? AND status = ?", reward.Id, ReferralRewardStatusPending).
+		Updates(map[string]any{
+			"status":            ReferralRewardStatusRevoked,
+			"revoked_at":        now,
+			"revocation_reason": reason,
+		})
+	if rewardResult.Error != nil {
+		return rewardResult.Error
+	}
+	if rewardResult.RowsAffected == 1 {
+		reward.Status = ReferralRewardStatusRevoked
+		reward.RevokedAt = now
+		reward.RevocationReason = reason
+	}
+	return nil
 }
 
 // CreateTopUpReferralRewardWithTx records and credits the inviter's commission
@@ -291,7 +544,7 @@ func settleMatureReferralRewards(inviterId int, now int64) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var pendingCount int64
 		if err := tx.Model(&ReferralReward{}).
-			Where("inviter_id = ? AND status = ? AND available_at <= ?", inviterId, ReferralRewardStatusPending, now).
+			Where("inviter_id = ? AND reward_type = ? AND status = ? AND available_at <= ?", inviterId, ReferralRewardTypeTelegramSubscription, ReferralRewardStatusPending, now).
 			Count(&pendingCount).Error; err != nil {
 			return err
 		}
@@ -308,7 +561,7 @@ func settleMatureReferralRewards(inviterId int, now int64) error {
 		}
 		var rewards []ReferralReward
 		if err := lockForUpdate(tx).
-			Where("inviter_id = ? AND status = ? AND available_at <= ?", inviterId, ReferralRewardStatusPending, now).
+			Where("inviter_id = ? AND reward_type = ? AND status = ? AND available_at <= ?", inviterId, ReferralRewardTypeTelegramSubscription, ReferralRewardStatusPending, now).
 			Order("id asc").
 			Find(&rewards).Error; err != nil {
 			return err
@@ -352,15 +605,24 @@ func settleMatureReferralRewards(inviterId int, now int64) error {
 }
 
 type ReferralOverview struct {
-	ReferralCode       string        `json:"referral_code"`
-	RegisteredCount    int           `json:"registered_count"`
-	QualifiedCount     int           `json:"qualified_count"`
-	AvailableQuota     int           `json:"available_quota"`
-	PendingQuota       int           `json:"pending_quota"`
-	LifetimeQuota      int           `json:"lifetime_quota"`
-	ChannelRewardQuota int           `json:"channel_reward_quota"`
-	TopUpRewardPercent float64       `json:"topup_reward_percent"`
-	Level              ReferralLevel `json:"level"`
+	ReferralCode         string        `json:"referral_code"`
+	MembershipCardNumber string        `json:"membership_card_number"`
+	RegisteredCount      int           `json:"registered_count"`
+	QualifiedCount       int           `json:"qualified_count"`
+	AvailableQuota       int           `json:"available_quota"`
+	PendingQuota         int           `json:"pending_quota"`
+	LifetimeQuota        int           `json:"lifetime_quota"`
+	ChannelRewardQuota   int           `json:"channel_reward_quota"`
+	InviteeRewardQuota   int           `json:"invitee_reward_quota"`
+	QualificationDays    int           `json:"qualification_days"`
+	TopUpRewardPercent   float64       `json:"topup_reward_percent"`
+	Level                ReferralLevel `json:"level"`
+}
+
+func referralMembershipCardNumber(userId int, referralCode string) string {
+	digest := sha256.Sum256([]byte(fmt.Sprintf("referral-membership:%d:%s", userId, strings.TrimSpace(referralCode))))
+	number := binary.BigEndian.Uint64(digest[:8]) % 10_000_000_000_000_000
+	return fmt.Sprintf("%016d", number)
 }
 
 func GetReferralOverview(userId int) (*ReferralOverview, error) {
@@ -389,17 +651,24 @@ func GetReferralOverview(userId int) (*ReferralOverview, error) {
 	if pending < 0 || pending > int64(common.MaxWalletQuota) {
 		return nil, errors.New("pending referral reward quota exceeds wallet limits")
 	}
+	inviteeRewardQuota, err := common.QuotaFromFloatStrict(setting.TelegramChannelBonusAmountUSD * common.QuotaPerUnit)
+	if err != nil {
+		return nil, err
+	}
 
 	return &ReferralOverview{
-		ReferralCode:       user.AffCode,
-		RegisteredCount:    int(registered),
-		QualifiedCount:     qualified,
-		AvailableQuota:     user.AffQuota,
-		PendingQuota:       int(pending),
-		LifetimeQuota:      user.AffHistoryQuota,
-		ChannelRewardQuota: common.QuotaForInviter,
-		TopUpRewardPercent: setting.ReferralTopUpRewardPercent,
-		Level:              ResolveReferralLevel(qualified),
+		ReferralCode:         user.AffCode,
+		MembershipCardNumber: referralMembershipCardNumber(user.Id, user.AffCode),
+		RegisteredCount:      int(registered),
+		QualifiedCount:       qualified,
+		AvailableQuota:       user.AffQuota,
+		PendingQuota:         int(pending),
+		LifetimeQuota:        user.AffHistoryQuota,
+		ChannelRewardQuota:   common.QuotaForInviter,
+		InviteeRewardQuota:   inviteeRewardQuota,
+		QualificationDays:    int(telegramReferralQualificationWindow / (24 * time.Hour)),
+		TopUpRewardPercent:   setting.ReferralTopUpRewardPercent,
+		Level:                ResolveReferralLevel(qualified),
 	}, nil
 }
 

@@ -66,6 +66,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.POST("/crypto-pay/webhook", anonymousRequestBodyLimit, controller.CryptoPayWebhook)
 		apiRouter.POST("/platega/webhook", anonymousRequestBodyLimit, controller.PlategaWebhook)
 		apiRouter.POST("/waffo/webhook", anonymousRequestBodyLimit, controller.WaffoWebhook)
+		apiRouter.POST("/telegram/channel-bonus/webhook", anonymousRequestBodyLimit, controller.TelegramChannelBonusWebhook)
 		// :env separates test vs prod URLs so the operator can register each
 		// in Pancake's matching webhook slot; handler enforces env match.
 		apiRouter.POST("/waffo-pancake/webhook/:env", anonymousRequestBodyLimit, controller.WaffoPancakeWebhook)

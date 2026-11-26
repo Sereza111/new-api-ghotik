@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { onPlaygroundRequestSettled } from '@/lib/account-usage'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -47,18 +48,28 @@ type PlaygroundSessionUpdateOptions = {
   keepalive?: boolean
 }
 
-/**
- * Send chat completion request (non-streaming)
- */
+async function sendGeneration<T>(
+  endpoint: string,
+  payload: ChatCompletionRequest | ImageGenerationRequest,
+  signal?: AbortSignal
+): Promise<T> {
+  const refreshUsage = onPlaygroundRequestSettled()
+  try {
+    const response = await api.post<T>(endpoint, payload, {
+      signal,
+      skipErrorHandler: true,
+    })
+    return response.data
+  } finally {
+    refreshUsage()
+  }
+}
+
 export async function sendChatCompletion(
   payload: ChatCompletionRequest,
   signal?: AbortSignal
 ): Promise<ChatCompletionResponse> {
-  const res = await api.post(API_ENDPOINTS.CHAT_COMPLETIONS, payload, {
-    signal,
-    skipErrorHandler: true,
-  } as Record<string, unknown>)
-  return res.data
+  return sendGeneration(API_ENDPOINTS.CHAT_COMPLETIONS, payload, signal)
 }
 
 export async function sendImageGeneration(
@@ -68,11 +79,7 @@ export async function sendImageGeneration(
   const endpoint = payload.images?.length
     ? API_ENDPOINTS.IMAGE_EDITS
     : API_ENDPOINTS.IMAGE_GENERATIONS
-  const res = await api.post(endpoint, payload, {
-    signal,
-    skipErrorHandler: true,
-  } as Record<string, unknown>)
-  return res.data
+  return sendGeneration(endpoint, payload, signal)
 }
 
 /**

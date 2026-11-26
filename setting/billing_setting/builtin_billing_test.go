@@ -114,6 +114,67 @@ func TestGPT6AstraBuiltinBilling(t *testing.T) {
 	}
 }
 
+func TestGPT62BuiltinBilling(t *testing.T) {
+	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
+	saved := *settings
+	savedRatios, savedPrices := ratio_setting.ModelRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() {
+		*settings = saved
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedPrices))
+	})
+	*settings = billing_setting.BillingSetting{BillingMode: map[string]string{}, BillingExpr: map[string]string{}}
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{}`))
+
+	for _, tc := range []struct {
+		model                 string
+		expression            string
+		shortQuota, longQuota int
+	}{
+		{
+			model:      "gpt-6.2-astra",
+			expression: `len <= 272000 ? tier("short_context", p * 8 + c * 40 + cr * 0.4 + cc * 10 + cc12h * 20) : tier("long_context", p * 16 + c * 60 + cr * 0.8 + cc * 20 + cc12h * 40)`,
+			shortQuota: 13480,
+			longQuota:  24960,
+		},
+		{
+			model:      "gpt-6.2-sol",
+			expression: `len <= 272000 ? tier("short_context", p * 2 + c * 10 + cr * 0.1 + cc * 2.5 + cc12h * 5) : tier("long_context", p * 4 + c * 15 + cr * 0.2 + cc * 5 + cc12h * 10)`,
+			shortQuota: 3370,
+			longQuota:  6240,
+		},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(tc.model))
+			expression, ok := billing_setting.GetBillingExpr(tc.model)
+			require.True(t, ok)
+			assert.Equal(t, tc.expression, expression)
+
+			for _, vector := range []struct {
+				name, tier string
+				length     float64
+				quota      int
+			}{
+				{name: "context boundary", tier: "short_context", length: 272000, quota: tc.shortQuota},
+				{name: "above context boundary", tier: "long_context", length: 272001, quota: tc.longQuota},
+			} {
+				t.Run(vector.name, func(t *testing.T) {
+					result, err := billingexpr.ComputeTieredQuota(&billingexpr.BillingSnapshot{
+						ExprString:   expression,
+						ExprHash:     billingexpr.ExprHashString(expression),
+						GroupRatio:   1,
+						QuotaPerUnit: 1_000_000,
+					}, billingexpr.TokenParams{P: 1000, C: 100, CR: 200, CC: 60, CC12h: 40, Len: vector.length})
+					require.NoError(t, err)
+					assert.Equal(t, vector.tier, result.MatchedTier)
+					assert.Equal(t, vector.quota, result.ActualQuotaAfterGroup)
+				})
+			}
+		})
+	}
+}
+
 func TestImageModelBuiltinPricesAndOverrides(t *testing.T) {
 	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
 	saved := *settings

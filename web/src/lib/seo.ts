@@ -30,62 +30,62 @@ type SeoMetadata = {
 
 const publicPages: Record<string, SeoMetadata> = {
   '/': {
-    title: 'New API — VL API: единый API для нейросетей',
+    title: 'VL API: единый API для нейросетей',
     description: DEFAULT_DESCRIPTION,
     canonicalPath: '/',
     indexable: true,
   },
   '/pricing': {
-    title: 'Модели и цены — GPT, Claude, Gemini и Grok | VL API · New API',
+    title: 'Модели и цены — GPT, Claude, Gemini и Grok | VL API',
     description:
       'Сравните актуальные цены и возможности моделей GPT, Claude, Gemini, Grok и DeepSeek в едином каталоге VL API.',
     canonicalPath: '/pricing',
     indexable: true,
   },
   '/rankings': {
-    title: 'Рейтинг моделей искусственного интеллекта | VL API · New API',
+    title: 'Рейтинг моделей искусственного интеллекта | VL API',
     description:
       'Рейтинг популярных моделей ИИ по реальному объёму использования через VL API.',
     canonicalPath: '/rankings',
     indexable: true,
   },
   '/docs': {
-    title: 'Документация API и примеры подключения | VL API · New API',
+    title: 'Документация API и примеры подключения | VL API',
     description:
       'Документация VL API: создание ключа, адрес API, авторизация и примеры запросов к моделям искусственного интеллекта.',
     canonicalPath: '/docs',
     indexable: true,
   },
   '/service-status': {
-    title: 'Статус сервиса и моделей | VL API · New API',
+    title: 'Статус сервиса и моделей | VL API',
     description:
       'Проверьте доступность API-шлюза, успешность запросов, задержку и состояние моделей VL API.',
     canonicalPath: '/service-status',
     indexable: true,
   },
   '/support': {
-    title: 'Поддержка пользователей | VL API · New API',
+    title: 'Поддержка пользователей | VL API',
     description:
       'Контакты поддержки VL API по вопросам подключения, оплаты и работы с API.',
     canonicalPath: '/support',
     indexable: true,
   },
   '/about': {
-    title: 'О сервисе VL API | New API',
+    title: 'О сервисе VL API',
     description:
       'VL API объединяет популярные модели искусственного интеллекта за одним совместимым API и прозрачной системой оплаты.',
     canonicalPath: '/about',
     indexable: true,
   },
   '/privacy-policy': {
-    title: 'Политика конфиденциальности | VL API · New API',
+    title: 'Политика конфиденциальности | VL API',
     description:
       'Политика обработки и защиты персональных данных пользователей сервиса VL API.',
     canonicalPath: '/privacy-policy',
     indexable: true,
   },
   '/user-agreement': {
-    title: 'Пользовательское соглашение | VL API · New API',
+    title: 'Пользовательское соглашение | VL API',
     description:
       'Условия использования сервиса VL API, права и обязанности пользователей платформы.',
     canonicalPath: '/user-agreement',
@@ -104,7 +104,7 @@ export function resolveSeoMetadata(pathname: string): SeoMetadata {
   if (publicPage) return publicPage
 
   return {
-    title: 'New API | VL API',
+    title: 'VL API',
     description: DEFAULT_DESCRIPTION,
     canonicalPath: '/',
     indexable: false,

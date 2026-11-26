@@ -1162,6 +1162,7 @@ export const ModelPricingEditorPanel = forwardRef<
         currency={currency}
         key={editorReloadToken}
         modelName={watchedValues.name}
+        preferSimpleEditor
         billingExpr={billingExpr}
         requestRuleExpr={requestRuleExpr}
         onBillingExprChange={setBillingExpr}

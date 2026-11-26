@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -141,6 +142,51 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 		common.SysLog(common.LogText("failed to invalidate user quota cache after durable reserve: %s", cacheErr.Error()))
 	}
 	return true, nil
+}
+
+// WalletReservation tracks money actually held for one live billing session.
+// BillingSession serializes all mutations, including rollback and cancellation.
+type WalletReservation struct {
+	userID int
+	held   int
+}
+
+func NewWalletReservation(userID int) *WalletReservation {
+	return &WalletReservation{userID: userID}
+}
+
+func (r *WalletReservation) Held() int { return r.held }
+
+func (r *WalletReservation) Reserve(amount int, requireAvailable bool) (bool, error) {
+	if amount < 0 || amount > math.MaxInt-r.held {
+		return false, errors.New("invalid wallet reservation amount")
+	}
+	if requireAvailable {
+		ok, err := TryReserveUserQuota(r.userID, amount)
+		if err != nil || !ok {
+			return false, err
+		}
+	} else if err := DecreaseUserQuota(r.userID, amount, false); err != nil {
+		return false, err
+	}
+	r.held += amount
+	return true, nil
+}
+
+func (r *WalletReservation) Release(amount int) error {
+	if amount < 0 || amount > r.held {
+		return errors.New("wallet refund exceeds held reservation")
+	}
+	if amount == 0 {
+		return nil
+	}
+	// Holds can temporarily pull a legacy wallet below the top-up cap. Its
+	// current balance cannot tell whether a proven hold is safe to release.
+	if err := increaseUserQuota(r.userID, amount, math.MaxInt); err != nil {
+		return err
+	}
+	r.held -= amount
+	return nil
 }
 
 // TryReserveTokenQuota atomically checks and deducts a token quota. Unlimited

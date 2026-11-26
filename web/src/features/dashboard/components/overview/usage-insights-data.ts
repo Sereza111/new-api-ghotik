@@ -26,9 +26,13 @@ export interface UsageInsightsMetrics {
   completionTokens: number
   totalTokens: number
   cacheTokens: number
-  officialCost: number
-  actualCoveredCost: number
-  savings: number
+  requestCount: number
+  comparison: {
+    officialCost: number
+    actualCost: number
+    savings: number
+    requestCount: number
+  } | null
 }
 
 function nonNegativeNumber(value: number): number {
@@ -45,54 +49,77 @@ export function calculateUsageInsights(
   const pricingByModel = new Map(
     pricing.map((model) => [model.model_name, model])
   )
-  const safeQuotaPerUnit = Math.max(1, nonNegativeNumber(quotaPerUnit))
+  const hasQuotaConversion = Number.isFinite(quotaPerUnit) && quotaPerUnit > 0
 
   let promptTokens = 0
   let completionTokens = 0
   let cacheTokens = 0
+  let requestCount = 0
   let officialCost = 0
-  let actualCoveredCost = 0
+  let actualQuota = 0
+  let comparableRequestCount = 0
 
   for (const row of rows) {
+    const rowRequestCount = nonNegativeNumber(row.request_count)
     const rowPromptTokens = nonNegativeNumber(row.prompt_tokens)
     const rowCompletionTokens = nonNegativeNumber(row.completion_tokens)
+    requestCount += rowRequestCount
     promptTokens += rowPromptTokens
     completionTokens += rowCompletionTokens
-    const rowCacheTokens = nonNegativeNumber(row.cache_tokens)
-    cacheTokens += rowCacheTokens
+    cacheTokens += nonNegativeNumber(row.cache_tokens)
 
+    if (!hasQuotaConversion || rowRequestCount === 0) continue
     const model = pricingByModel.get(row.model_name)
-    if (!model) continue
+    if (!model || !Number.isFinite(row.quota) || row.quota < 0) continue
 
-    let referenceCost: number | null = null
-    if (model.quota_type === 1) {
-      const requestPrice = getReferencePriceUSD(model, 'request')
-      if (requestPrice != null) {
-        referenceCost = requestPrice * nonNegativeNumber(row.request_count)
-      }
+    const requestPrice = getReferencePriceUSD(model, 'request')
+    const inputPrice = getReferencePriceUSD(model, 'input')
+    const outputPrice = getReferencePriceUSD(model, 'output')
+    let referenceCost: number
+    if (
+      requestPrice != null &&
+      (model.quota_type === 1 || (inputPrice == null && outputPrice == null))
+    ) {
+      referenceCost = requestPrice * rowRequestCount
     } else {
-      const inputPrice = getReferencePriceUSD(model, 'input')
-      const outputPrice = getReferencePriceUSD(model, 'output')
-      if (inputPrice != null && outputPrice != null) {
-        referenceCost =
-          (rowPromptTokens / 1_000_000) * inputPrice +
-          (rowCompletionTokens / 1_000_000) * outputPrice
+      if (
+        (rowPromptTokens > 0 && inputPrice == null) ||
+        (rowCompletionTokens > 0 && outputPrice == null)
+      ) {
+        continue
       }
+
+      referenceCost =
+        (rowPromptTokens * (inputPrice ?? 0) +
+          rowCompletionTokens * (outputPrice ?? 0)) /
+        1_000_000
     }
 
-    if (referenceCost == null) continue
+    if (!Number.isFinite(referenceCost) || referenceCost <= 0) continue
     officialCost += referenceCost
-    actualCoveredCost += nonNegativeNumber(row.quota) / safeQuotaPerUnit
+    actualQuota += row.quota
+    comparableRequestCount += rowRequestCount
   }
 
-  const totalTokens = promptTokens + completionTokens
+  const actualCost = comparableRequestCount > 0 ? actualQuota / quotaPerUnit : 0
+  const hasComparison =
+    comparableRequestCount > 0 &&
+    Number.isFinite(officialCost) &&
+    Number.isFinite(actualCost)
+
   return {
     promptTokens,
     completionTokens,
-    totalTokens,
+    totalTokens: promptTokens + completionTokens,
     cacheTokens,
-    officialCost,
-    actualCoveredCost,
-    savings: Math.max(0, officialCost - actualCoveredCost),
+    requestCount,
+    comparison: hasComparison
+      ? {
+          officialCost,
+          actualCost,
+          savings: officialCost - actualCost,
+          requestCount: comparableRequestCount,
+        }
+      : null,
   }
 }

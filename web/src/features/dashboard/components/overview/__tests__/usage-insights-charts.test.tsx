@@ -16,88 +16,70 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, test } from 'vitest'
 
 import { UsageInsightsCharts } from '../usage-insights-charts'
 import type { UsageInsightsMetrics } from '../usage-insights-data'
-
-const chartMock = vi.hoisted(() => vi.fn())
-
-vi.mock('@visactor/react-vchart', () => ({
-  VChart: (props: unknown) => {
-    chartMock(props)
-    return <div data-testid='vchart' />
-  },
-}))
-
-vi.mock('@/lib/use-chart-theme', () => ({
-  useChartTheme: () => ({ resolvedTheme: 'dark', themeReady: true }),
-}))
 
 const metrics: UsageInsightsMetrics = {
   promptTokens: 2_000_000,
   completionTokens: 1_000_000,
   totalTokens: 3_000_000,
   cacheTokens: 900_000,
-  officialCost: 40,
-  actualCoveredCost: 4,
-  savings: 36,
+  requestCount: 6,
+  comparison: {
+    officialCost: 40,
+    actualCost: 4,
+    savings: 36,
+    requestCount: 3,
+  },
 }
 
 describe('UsageInsightsCharts', () => {
-  beforeEach(() => {
-    chartMock.mockClear()
-  })
-
-  test('renders accessible token and cost visualizations with visible legends', () => {
+  test('presents the breakdown and the same traffic on both sides of the comparison', () => {
     render(<UsageInsightsCharts metrics={metrics} />)
 
-    expect(
-      screen.getByRole('img', {
-        name: /Input tokens: .*; Output tokens:/,
-      })
-    ).toBeVisible()
-    expect(
-      screen.getByRole('img', {
-        name: /Our price: .*; Official price:/,
-      })
-    ).toBeVisible()
-    expect(screen.getAllByTestId('vchart')).toHaveLength(2)
-    expect(screen.getAllByText('Tokens read from cache')).toHaveLength(1)
-    expect(screen.getAllByText('Estimated savings')).toHaveLength(1)
-    expect(
-      document.querySelector('[data-slot="usage-token-chart-section"]')
-    ).toHaveClass('min-h-80')
-    expect(
-      document.querySelector('[data-slot="usage-cost-chart-section"]')
-    ).toHaveClass('min-h-80')
-    expect(
-      chartMock.mock.calls[0]?.[0].spec.data[0].values.map(
-        (item: { kind: string }) => item.kind
-      )
-    ).toEqual(['Input tokens', 'Output tokens'])
-    expect(
-      chartMock.mock.calls[1]?.[0].spec.data[0].values.map(
-        (item: { kind: string }) => item.kind
-      )
-    ).toEqual(['Our price', 'Official price'])
+    const usage = within(screen.getByRole('region', { name: 'Tokens used' }))
+    const cost = within(
+      screen.getByRole('region', { name: 'Official provider price' })
+    )
+
+    expect(usage.getByText('Input tokens')).toBeVisible()
+    expect(usage.getByText('Tokens read from cache')).toBeVisible()
+    expect(cost.getByText('Official price')).toBeVisible()
+    expect(cost.getByText('Our price')).toBeVisible()
+    expect(cost.getByText('Estimated savings')).toBeVisible()
+    expect(cost.getByText(/3 of 6 requests included/)).toBeVisible()
   })
 
-  test('shows stable empty states instead of blank charts without usage', () => {
-    const emptyMetrics: UsageInsightsMetrics = {
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      cacheTokens: 0,
-      officialCost: 0,
-      actualCoveredCost: 0,
-      savings: 0,
-    }
+  test('shows when the observed cost exceeds the reference estimate', () => {
+    render(
+      <UsageInsightsCharts
+        metrics={{
+          ...metrics,
+          comparison: {
+            officialCost: 5,
+            actualCost: 10,
+            requestCount: 3,
+            savings: -5,
+          },
+        }}
+      />
+    )
 
-    render(<UsageInsightsCharts metrics={emptyMetrics} />)
+    expect(screen.getByText('Estimated additional cost')).toBeVisible()
+    expect(screen.queryByText('Estimated savings')).not.toBeInTheDocument()
+  })
 
-    expect(screen.getAllByText('No data')).toHaveLength(2)
-    expect(screen.queryByTestId('vchart')).not.toBeInTheDocument()
+  test('omits price figures when requests have no matching reference rates', () => {
+    render(<UsageInsightsCharts metrics={{ ...metrics, comparison: null }} />)
+
+    const cost = within(
+      screen.getByRole('region', { name: 'Official provider price' })
+    )
+    expect(cost.getByText('No comparable official prices')).toBeVisible()
+    expect(cost.queryByText('Estimated savings')).not.toBeInTheDocument()
+    expect(cost.queryByText('Our price')).not.toBeInTheDocument()
   })
 })

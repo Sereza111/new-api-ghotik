@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SSE } from 'sse.js'
 
+import { onPlaygroundRequestSettled } from '@/lib/account-usage'
 import { getFreshAuthHeaders } from '@/lib/api'
 
 import { API_ENDPOINTS, ERROR_MESSAGES } from '../constants'
@@ -60,16 +61,18 @@ export function createStreamRequestController(
   runtime: StreamRequestControllerRuntime
 ) {
   let source: StreamEventSource | null = null
+  let refreshUsage: (() => void) | null = null
   let generation = 0
   let inactivityTimer: ReturnType<typeof setTimeout> | undefined
 
-  const closeActiveSource = (target: StreamEventSource) => {
-    target.close()
-    if (source === target) {
-      clearTimeout(inactivityTimer)
-      source = null
-      runtime.setStreaming(false)
-    }
+  const closeActiveSource = (notify: boolean) => {
+    clearTimeout(inactivityTimer)
+    const activeSource = source
+    source = null
+    activeSource?.close()
+    refreshUsage?.()
+    refreshUsage = null
+    if (notify) runtime.setStreaming(false)
   }
 
   const send = async (
@@ -78,11 +81,7 @@ export function createStreamRequestController(
   ) => {
     const requestGeneration = generation + 1
     generation = requestGeneration
-    clearTimeout(inactivityTimer)
-    const previousSource = source
-    source = null
-    previousSource?.close()
-    runtime.setStreaming(false)
+    closeActiveSource(true)
 
     let headers: Record<string, string>
     try {
@@ -100,6 +99,7 @@ export function createStreamRequestController(
 
     const nextSource = runtime.createSource(payload, headers)
     source = nextSource
+    refreshUsage = onPlaygroundRequestSettled()
     runtime.setStreaming(true)
     let completed = false
     let receivedFinishReason = false
@@ -110,14 +110,14 @@ export function createStreamRequestController(
     const handleError = (errorMessage: string, errorCode?: string) => {
       if (!isCurrent() || completed) return
       completed = true
+      closeActiveSource(true)
       callbacks.onError(errorMessage, errorCode)
-      closeActiveSource(nextSource)
     }
 
     const complete = () => {
       if (!isCurrent() || completed) return
       completed = true
-      closeActiveSource(nextSource)
+      closeActiveSource(true)
       callbacks.onComplete()
     }
 
@@ -206,11 +206,7 @@ export function createStreamRequestController(
 
   const cancel = (notify: boolean) => {
     generation += 1
-    clearTimeout(inactivityTimer)
-    const activeSource = source
-    source = null
-    activeSource?.close()
-    if (notify) runtime.setStreaming(false)
+    closeActiveSource(notify)
   }
 
   const stop = () => cancel(true)
@@ -232,6 +228,7 @@ export function useStreamRequest() {
       getHeaders: getFreshAuthHeaders,
       createSource: (payload, headers) =>
         new SSE(API_ENDPOINTS.CHAT_COMPLETIONS, {
+          start: false,
           headers,
           method: 'POST',
           payload: JSON.stringify(payload),

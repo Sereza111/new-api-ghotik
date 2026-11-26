@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,12 +20,23 @@ import (
 
 const telegramBotAPIBaseURL = "https://api.telegram.org"
 
+const (
+	telegramWidgetMaxHTMLBytes       = 32_768
+	telegramWidgetMaxCompressedBytes = 4_096
+	telegramWidgetMaxDataBytes       = 1_024
+)
+
 var telegramChannelUsernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{4,31}$`)
 
 type TelegramInlineButton struct {
-	Text         string `json:"text"`
-	URL          string `json:"url,omitempty"`
-	CallbackData string `json:"callback_data,omitempty"`
+	Text         string              `json:"text"`
+	URL          string              `json:"url,omitempty"`
+	CallbackData string              `json:"callback_data,omitempty"`
+	WebApp       *TelegramWebAppInfo `json:"web_app,omitempty"`
+}
+
+type TelegramWebAppInfo struct {
+	URL string `json:"url"`
 }
 
 type telegramInlineKeyboard struct {
@@ -122,17 +134,7 @@ func ConfigureTelegramChannelBonusWebhook(ctx context.Context) error {
 			return err
 		}
 	}
-	commands := []telegramBotCommand{
-		{Command: "start", Description: "Главное меню"},
-		{Command: "profile", Description: "Мой профиль и баланс"},
-		{Command: "bonus", Description: "Бонус за подписку"},
-		{Command: "help", Description: "Помощь"},
-	}
-	if _, err := callTelegramBotAPI[bool](ctx, token, "setMyCommands", map[string]any{"commands": commands}); err != nil {
-		return err
-	}
-
-	allowedUpdates := []string{"message", "callback_query"}
+	allowedUpdates := []string{"message", "callback_query", "widget_query"}
 	if setting.TelegramChannelBonusEnabled {
 		allowedUpdates = append(allowedUpdates, "chat_member")
 	}
@@ -141,8 +143,46 @@ func ConfigureTelegramChannelBonusWebhook(ctx context.Context) error {
 		"secret_token":    TelegramChannelBonusWebhookSecret(token),
 		"allowed_updates": allowedUpdates,
 	}
-	_, err = callTelegramBotAPI[bool](ctx, token, "setWebhook", payload)
-	return err
+	if _, err = callTelegramBotAPI[bool](ctx, token, "setWebhook", payload); err != nil {
+		return err
+	}
+
+	commands := []telegramBotCommand{
+		{Command: "start", Description: "Главное меню"},
+		{Command: "profile", Description: "Мой профиль и баланс"},
+		{Command: "bonus", Description: "Бонус за подписку"},
+		{Command: "help", Description: "Помощь"},
+	}
+	if _, err := callTelegramBotAPI[bool](ctx, token, "setMyCommands", map[string]any{"commands": commands}); err != nil {
+		common.SysError("Telegram bot command configuration failed: " + err.Error())
+	}
+
+	channel := strings.TrimSpace(setting.TelegramChannelBonusChannel)
+	profileSettings := []struct {
+		method  string
+		payload map[string]any
+	}{
+		{method: "setMyName", payload: map[string]any{"name": "VL API"}},
+		{method: "setMyShortDescription", payload: map[string]any{
+			"short_description": "Баланс, API-ключи и реферальные бонусы VL API.",
+		}},
+		{method: "setMyDescription", payload: map[string]any{
+			"description": "Официальный бот VL API. Открывайте панель, проверяйте баланс и API-ключи, подтверждайте подписку на " + channel + " и получайте реферальные бонусы.",
+		}},
+		{method: "setChatMenuButton", payload: map[string]any{
+			"menu_button": map[string]any{
+				"type":    "web_app",
+				"text":    "Открыть VL API",
+				"web_app": map[string]any{"url": serverAddress},
+			},
+		}},
+	}
+	for _, profileSetting := range profileSettings {
+		if _, err := callTelegramBotAPI[bool](ctx, token, profileSetting.method, profileSetting.payload); err != nil {
+			common.SysError("Telegram bot profile configuration failed: " + err.Error())
+		}
+	}
+	return nil
 }
 
 func TelegramSendMessage(ctx context.Context, chatId int64, text string, buttons [][]TelegramInlineButton) error {
@@ -155,6 +195,76 @@ func TelegramSendMessage(ctx context.Context, chatId int64, text string, buttons
 		payload["reply_markup"] = telegramInlineKeyboard{InlineKeyboard: buttons}
 	}
 	_, err := callTelegramBotAPI[any](ctx, common.TelegramBotToken, "sendMessage", payload)
+	return err
+}
+
+func TelegramSendWidget(
+	ctx context.Context,
+	chatId int64,
+	widgetHTML string,
+	caption string,
+	chatData string,
+	height int,
+) error {
+	htmlSize := len([]byte(widgetHTML))
+	if htmlSize == 0 || htmlSize > telegramWidgetMaxHTMLBytes {
+		return fmt.Errorf("Telegram widget HTML size must be between 1 and %d bytes", telegramWidgetMaxHTMLBytes)
+	}
+	var compressed bytes.Buffer
+	writer, err := zlib.NewWriterLevel(&compressed, zlib.BestCompression)
+	if err != nil {
+		return err
+	}
+	if _, err = writer.Write([]byte(widgetHTML)); err != nil {
+		return err
+	}
+	if err = writer.Close(); err != nil {
+		return err
+	}
+	if compressed.Len() > telegramWidgetMaxCompressedBytes {
+		return fmt.Errorf("Telegram widget compressed HTML exceeds %d bytes", telegramWidgetMaxCompressedBytes)
+	}
+	if len([]byte(chatData)) > telegramWidgetMaxDataBytes {
+		return fmt.Errorf("Telegram widget chat data exceeds %d bytes", telegramWidgetMaxDataBytes)
+	}
+
+	payload := map[string]any{
+		"chat_id":       chatId,
+		"html":          widgetHTML,
+		"caption":       caption,
+		"parse_mode":    "HTML",
+		"chat_data":     chatData,
+		"allow_queries": true,
+	}
+	if height > 0 {
+		payload["height"] = height
+	}
+	_, err = callTelegramBotAPI[any](ctx, common.TelegramBotToken, "sendWidget", payload)
+	return err
+}
+
+func TelegramAnswerWidgetQuery(ctx context.Context, queryId string, data string) error {
+	if len([]byte(data)) > telegramWidgetMaxDataBytes {
+		return fmt.Errorf("Telegram widget query answer exceeds %d bytes", telegramWidgetMaxDataBytes)
+	}
+	payload := map[string]any{"widget_query_id": queryId}
+	if data != "" {
+		payload["data"] = data
+	}
+	_, err := callTelegramBotAPI[bool](ctx, common.TelegramBotToken, "answerWidgetQuery", payload)
+	return err
+}
+
+func TelegramEditMessageWidgetData(ctx context.Context, chatId int64, messageId int, chatData string) error {
+	if len([]byte(chatData)) > telegramWidgetMaxDataBytes {
+		return fmt.Errorf("Telegram widget chat data exceeds %d bytes", telegramWidgetMaxDataBytes)
+	}
+	payload := map[string]any{
+		"chat_id":    chatId,
+		"message_id": messageId,
+		"chat_data":  chatData,
+	}
+	_, err := callTelegramBotAPI[bool](ctx, common.TelegramBotToken, "editMessageWidgetData", payload)
 	return err
 }
 

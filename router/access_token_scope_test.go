@@ -59,6 +59,7 @@ var accessTokenExemptRoutes = []string{
 	"POST /api/stripe/webhook",
 	"POST /api/creem/webhook",
 	"POST /api/waffo/webhook",
+	"POST /api/telegram/channel-bonus/webhook",
 	"POST /api/waffo-pancake/webhook/:env",
 	"GET /api/user/epay/notify",
 	"POST /api/user/epay/notify",

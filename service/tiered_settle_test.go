@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -513,12 +514,11 @@ func TestPrepareTieredBillingForSelectedGroupTopUpArrearsAllowsNegativeBalance(t
 	truncate(t)
 
 	const userID = 701
-	// Balance covers the initial 50k pre-consume (already deducted before this
-	// test's seed) but not the 50k top-up to the more expensive retry group.
+	// Balance covers the initial 50k pre-consume but not the 50k top-up to the more expensive retry group.
 	// The top-up must NOT abort the request: the full delta is deducted, the
 	// uncovered 30k becomes arrears (negative balance), mirroring how
 	// settlement charges a positive delta unconditionally.
-	seedUser(t, userID, 20_000)
+	seedUser(t, userID, 70_000)
 
 	relayInfo := &relaycommon.RelayInfo{
 		UserId:                userID,
@@ -537,11 +537,10 @@ func TestPrepareTieredBillingForSelectedGroupTopUpArrearsAllowsNegativeBalance(t
 			GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.20},
 		},
 	}
-	session := &BillingSession{
-		relayInfo:        relayInfo,
-		funding:          &WalletFunding{userId: userID, consumed: 50_000},
-		preConsumedQuota: 50_000,
-	}
+	relayInfo.UserSetting.BillingPreference = "wallet_only"
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	session, apiErr := NewBillingSession(ctx, relayInfo, 50_000)
+	require.Nil(t, apiErr)
 	relayInfo.Billing = session
 
 	require.Nil(t, PrepareTieredBillingForSelectedGroup(nil, relayInfo))
@@ -566,17 +565,16 @@ func TestBillingSessionReserveWalletTopUpDecrementsBalance(t *testing.T) {
 	truncate(t)
 
 	const userID = 702
-	seedUser(t, userID, 500_000)
+	seedUser(t, userID, 550_000)
 
 	relayInfo := &relaycommon.RelayInfo{
 		UserId:       userID,
 		IsPlayground: true,
 	}
-	session := &BillingSession{
-		relayInfo:        relayInfo,
-		funding:          &WalletFunding{userId: userID, consumed: 50_000},
-		preConsumedQuota: 50_000,
-	}
+	relayInfo.UserSetting.BillingPreference = "wallet_only"
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	session, apiErr := NewBillingSession(ctx, relayInfo, 50_000)
+	require.Nil(t, apiErr)
 
 	require.NoError(t, session.Reserve(100_000))
 
@@ -585,6 +583,76 @@ func TestBillingSessionReserveWalletTopUpDecrementsBalance(t *testing.T) {
 	userQuota, err := model.GetUserQuota(userID, false)
 	require.NoError(t, err)
 	assert.Equal(t, 450_000, userQuota)
+}
+
+func TestLegacyPlaygroundWalletSettlement(t *testing.T) {
+	truncate(t)
+	const userID = 846
+	const initial = math.MaxInt64 - 1
+	seedUser(t, userID, initial)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/pg/chat/completions", nil)
+	newSession := func(reserve int) *BillingSession {
+		info := &relaycommon.RelayInfo{
+			UserId: userID, IsPlayground: true, IsStream: true, ForcePreConsume: true,
+			UserSetting: dto.UserSetting{BillingPreference: "wallet_only"},
+		}
+		session, err := NewBillingSession(ctx, info, reserve)
+		require.Nil(t, err)
+		return session
+	}
+	checkBalance := func(expected int) {
+		t.Helper()
+		balance, err := model.GetUserQuota(userID, true)
+		require.NoError(t, err)
+		assert.Equal(t, expected, balance)
+	}
+
+	first := newSession(80)
+	second := newSession(40)
+	require.NoError(t, first.Reserve(150))
+	require.NoError(t, second.ReserveBeforeSubmit(60))
+	checkBalance(initial - 210)
+	require.ErrorIs(t, model.IncreaseUserQuota(userID, 1, false), model.ErrWalletQuotaLimitExceeded)
+
+	require.NoError(t, first.Settle(25))
+	require.NoError(t, first.Settle(25))
+	first.Refund(ctx)
+	checkBalance(initial - 85)
+	require.NoError(t, second.Settle(100))
+	checkBalance(initial - 125)
+
+	cancelled := newSession(200)
+	require.NoError(t, cancelled.Reserve(230))
+	cancelled.Refund(ctx)
+	cancelled.Refund(ctx)
+	require.Eventually(t, func() bool {
+		balance, err := model.GetUserQuota(userID, true)
+		return err == nil && balance == initial-125
+	}, time.Second*5, time.Millisecond*10)
+
+	// A second request can see a below-cap balance solely because the first
+	// request holds money. Either request may return its reservation first.
+	const nearCap = common.MaxWalletQuota + 10
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", userID).Update("quota", nearCap).Error)
+	first = newSession(80)
+	second = newSession(40)
+	require.NoError(t, first.Settle(1))
+	require.NoError(t, second.Settle(2))
+	checkBalance(nearCap - 3)
+	require.ErrorIs(t, model.IncreaseUserQuota(userID, 1, false), model.ErrWalletQuotaLimitExceeded)
+
+	hold := model.NewWalletReservation(userID)
+	ok, err := hold.Reserve(5, true)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Error(t, hold.Release(6))
+	checkBalance(nearCap - 8)
+	// Even a valid hold cannot wrap the stored BIGINT after an external balance change.
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", userID).Update("quota", math.MaxInt64-4).Error)
+	require.ErrorIs(t, hold.Release(5), model.ErrWalletQuotaLimitExceeded)
+	checkBalance(math.MaxInt64 - 4)
+	require.Equal(t, 5, hold.Held())
 }
 
 func TestTryTieredSettleUsesFinalGroupAfterRetry(t *testing.T) {

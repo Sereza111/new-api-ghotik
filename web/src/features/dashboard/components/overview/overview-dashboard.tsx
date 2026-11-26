@@ -36,24 +36,21 @@ import {
   Timer,
   type LucideIcon,
 } from 'lucide-react'
-import { motion, useReducedMotion } from 'motion/react'
-import { useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
-import {
-  CardStaggerContainer,
-  CardStaggerItem,
-} from '@/components/page-transition'
 import { Button } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
 import type { ApiKey } from '@/features/keys/types'
+import { TelegramBonusLinks } from '@/features/referral/components/telegram-bonus-links'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { useStatus } from '@/hooks/use-status'
 import { getUserModels } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
-import { MOTION_TRANSITION } from '@/lib/motion'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -63,12 +60,37 @@ import {
   useApiInfo,
   useDashboardContentVisibility,
 } from '../../hooks/use-status-data'
-import { AnnouncementsPanel } from './announcements-panel'
-import { ApiInfoPanel } from './api-info-panel'
-import { FAQPanel } from './faq-panel'
-import { PerformanceHealthPanel } from './performance-health-panel'
+import { ChartScene } from '../ui/chart-scene'
 import { SummaryCards } from './summary-cards'
-import { UptimePanel } from './uptime-panel'
+
+const UsageInsights = lazy(() =>
+  import('./usage-insights').then((module) => ({
+    default: module.UsageInsights,
+  }))
+)
+const PerformanceHealthPanel = lazy(() =>
+  import('./performance-health-panel').then((module) => ({
+    default: module.PerformanceHealthPanel,
+  }))
+)
+const ApiInfoPanel = lazy(() =>
+  import('./api-info-panel').then((module) => ({
+    default: module.ApiInfoPanel,
+  }))
+)
+const AnnouncementsPanel = lazy(() =>
+  import('./announcements-panel').then((module) => ({
+    default: module.AnnouncementsPanel,
+  }))
+)
+const FAQPanel = lazy(() =>
+  import('./faq-panel').then((module) => ({ default: module.FAQPanel }))
+)
+const UptimePanel = lazy(() =>
+  import('./uptime-panel').then((module) => ({ default: module.UptimePanel }))
+)
+
+type OverviewView = 'usage' | 'official' | 'performance' | 'service'
 
 const SETUP_GUIDE_VISIBILITY_STORAGE_KEY =
   'dashboard_overview_setup_guide_expanded'
@@ -283,7 +305,6 @@ function RequestPreview(props: {
   signals: HeroSignal[]
 }) {
   const { t } = useTranslation()
-  const shouldReduceMotion = useReducedMotion()
   const [isCopying, setIsCopying] = useState(false)
   const { copyToClipboard } = useCopyToClipboard({ notify: false })
   const previewCurl = buildCurlCommand({
@@ -323,21 +344,7 @@ function RequestPreview(props: {
   }
 
   return (
-    <motion.div
-      initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.98 }}
-      animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
-      transition={MOTION_TRANSITION.slow}
-      className='bg-background/75 relative overflow-hidden rounded-2xl border p-3 shadow-sm backdrop-blur'
-    >
-      {!shouldReduceMotion && (
-        <motion.div
-          className='via-foreground/30 pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent to-transparent'
-          animate={{ x: ['-100%', '100%'] }}
-          transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
-          aria-hidden='true'
-        />
-      )}
-
+    <div className='bg-background/75 relative overflow-hidden rounded-[18px] border p-3 shadow-sm'>
       <div className='flex items-center justify-between gap-3 border-b pb-3'>
         <div className='flex min-w-0 items-center gap-2'>
           <IconBadge tone='info'>
@@ -416,7 +423,7 @@ function RequestPreview(props: {
           )
         })}
       </div>
-    </motion.div>
+    </div>
   )
 }
 
@@ -464,7 +471,9 @@ export function OverviewDashboard() {
   const { t } = useTranslation()
   const setupGuideId = useId()
   const setupGuideToggleRef = useRef<HTMLButtonElement>(null)
+  const [view, setView] = useState<OverviewView>('usage')
   const user = useAuthStore((state) => state.auth.user)
+  const { status } = useStatus()
   const { items: apiInfoItems } = useApiInfo()
   const {
     apiInfo: showApiInfoPanel,
@@ -482,21 +491,13 @@ export function OverviewDashboard() {
   const isAdmin = Boolean(user?.role && user.role >= ROLE.ADMIN)
 
   const apiKeysQuery = useQuery({
-    queryKey: ['dashboard', 'overview', 'api-keys'],
+    queryKey: ['dashboard', 'overview', 'api-keys', user?.id],
     queryFn: async () => {
       const result = requireServerSuccess(await getApiKeys({ p: 1, size: 10 }))
       return result.success ? (result.data?.items ?? []) : []
     },
+    enabled: Boolean(user),
     staleTime: 60 * 1000,
-  })
-
-  const modelsQuery = useQuery({
-    queryKey: ['dashboard', 'overview', 'user-models'],
-    queryFn: async () => {
-      const result = requireServerSuccess(await getUserModels())
-      return result.success ? (result.data ?? []) : []
-    },
-    staleTime: 5 * 60 * 1000,
   })
 
   const preferredKey = useMemo(
@@ -530,6 +531,21 @@ export function OverviewDashboard() {
     ],
     [preferredKey, remainQuota, requestCount, t, usedQuota]
   )
+  const completedStepCount = startSteps.filter((step) => step.completed).length
+  const setupComplete = completedStepCount === startSteps.length
+  const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
+  const setupGuideExpanded =
+    manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
+
+  const modelsQuery = useQuery({
+    queryKey: ['dashboard', 'overview', 'user-models', user?.id],
+    queryFn: async () => {
+      const result = requireServerSuccess(await getUserModels())
+      return result.success ? (result.data ?? []) : []
+    },
+    enabled: setupGuideExpanded,
+    staleTime: 5 * 60 * 1000,
+  })
 
   const quickActions = useMemo<QuickAction[]>(
     () => [
@@ -609,14 +625,44 @@ export function OverviewDashboard() {
     }
   }, [apiInfoItems, modelsQuery.data, preferredKey, t])
 
-  const completedStepCount = startSteps.filter((step) => step.completed).length
-  const setupComplete = completedStepCount === startSteps.length
-  const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
-  const setupGuideExpanded =
-    manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
-  const showLeftContentPanels =
-    isAdmin || showApiInfoPanel || showAnnouncementsPanel || showFAQPanel
-  const showContentPanels = showLeftContentPanels || showUptimePanel
+  const showServiceStatus =
+    showApiInfoPanel ||
+    showAnnouncementsPanel ||
+    showFAQPanel ||
+    showUptimePanel
+  const charts: Array<{
+    value: OverviewView
+    label: string
+    content: React.ReactNode
+  }> = [
+    { value: 'usage', label: t('Usage'), content: <SummaryCards /> },
+    {
+      value: 'official',
+      label: t('Official price'),
+      content: <UsageInsights />,
+    },
+  ]
+  if (isAdmin) {
+    charts.push({
+      value: 'performance',
+      label: t('Performance health'),
+      content: <PerformanceHealthPanel />,
+    })
+  }
+  if (showServiceStatus) {
+    charts.push({
+      value: 'service',
+      label: t('Service Status'),
+      content: (
+        <div className='grid min-w-0 items-start gap-4 lg:grid-cols-2'>
+          {showApiInfoPanel && <ApiInfoPanel />}
+          {showAnnouncementsPanel && <AnnouncementsPanel />}
+          {showUptimePanel && <UptimePanel />}
+          {showFAQPanel && <FAQPanel />}
+        </div>
+      ),
+    })
+  }
 
   const handleSetupGuideToggle = () => {
     const nextExpanded = !setupGuideExpanded
@@ -646,11 +692,12 @@ export function OverviewDashboard() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='flex flex-col gap-4'>
+        <div className='mx-auto flex w-full max-w-[92rem] flex-col gap-5'>
+          <TelegramBonusLinks status={status?.data ?? status} overview />
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
-              <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
-                <CardStaggerItem className='bg-card h-full overflow-hidden rounded-2xl border shadow-xs'>
+              <div className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
+                <div className='bg-card h-full overflow-hidden rounded-[20px] border shadow-xs'>
                   <div className='relative h-full overflow-hidden p-4 sm:p-5'>
                     <SetupGuideBackdrop />
                     <div className='relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]'>
@@ -709,9 +756,9 @@ export function OverviewDashboard() {
                       />
                     </div>
                   </div>
-                </CardStaggerItem>
+                </div>
 
-                <CardStaggerItem className='bg-card h-full rounded-2xl border p-4 shadow-xs sm:p-5'>
+                <div className='bg-card h-full rounded-[20px] border p-4 shadow-xs sm:p-5'>
                   <div className='flex h-full flex-col gap-4'>
                     <div className='flex flex-col gap-1'>
                       <div className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
@@ -727,116 +774,84 @@ export function OverviewDashboard() {
                       ))}
                     </div>
                   </div>
-                </CardStaggerItem>
-              </CardStaggerContainer>
+                </div>
+              </div>
             )}
           </div>
-          {!setupGuideExpanded && !setupComplete && (
-            <CardStaggerContainer>
-              <CardStaggerItem className='bg-card overflow-hidden rounded-2xl border shadow-xs'>
-                <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
-                  <SetupGuideBackdrop compact />
-                  <div className='relative flex flex-wrap items-center justify-between gap-3'>
-                    <div className='flex min-w-0 items-center gap-3'>
-                      <span className='bg-background/70 flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-xs'>
-                        <Check
-                          className='text-success size-4'
-                          aria-hidden='true'
-                        />
-                      </span>
-                      <div className='min-w-0'>
-                        <div className='flex items-center gap-2'>
-                          <h3 className='truncate text-sm font-semibold'>
-                            {t('Setup guide')}
-                          </h3>
-                          <span className='text-muted-foreground bg-background/60 rounded-md border px-2 py-0.5 text-xs'>
-                            {t('Setup progress: {{completed}}/{{total}}', {
-                              completed: completedStepCount,
-                              total: startSteps.length,
-                            })}
-                          </span>
-                        </div>
-                        <p className='text-muted-foreground line-clamp-1 text-xs'>
-                          {t('Setup guide is collapsed. Expand it anytime.')}
-                        </p>
+          {setupStatusReady && !setupGuideExpanded && !setupComplete && (
+            <div className='bg-card overflow-hidden rounded-[20px] border shadow-xs'>
+              <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
+                <SetupGuideBackdrop compact />
+                <div className='relative flex flex-wrap items-center justify-between gap-3'>
+                  <div className='flex min-w-0 items-center gap-3'>
+                    <span className='bg-background/70 flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-xs'>
+                      <Check
+                        className='text-success size-4'
+                        aria-hidden='true'
+                      />
+                    </span>
+                    <div className='min-w-0'>
+                      <div className='flex items-center gap-2'>
+                        <h3 className='truncate text-sm font-semibold'>
+                          {t('Setup guide')}
+                        </h3>
+                        <span className='text-muted-foreground bg-background/60 rounded-md border px-2 py-0.5 text-xs'>
+                          {t('Setup progress: {{completed}}/{{total}}', {
+                            completed: completedStepCount,
+                            total: startSteps.length,
+                          })}
+                        </span>
                       </div>
-                    </div>
-
-                    <div className='flex flex-wrap items-center gap-2'>
-                      {visibleQuickActions.map((action) => (
-                        <CompactQuickAction
-                          key={action.title}
-                          action={action}
-                        />
-                      ))}
-                      <Button
-                        variant='outline'
-                        size='sm'
-                        className='bg-background/70 h-8 min-w-28'
-                        aria-expanded={setupGuideExpanded}
-                        aria-controls={setupGuideId}
-                        onClick={handleSetupGuideToggle}
-                      >
-                        <ChevronDown data-icon='inline-start' />
-                        {t('Show setup guide')}
-                      </Button>
+                      <p className='text-muted-foreground line-clamp-1 text-xs'>
+                        {t('Setup guide is collapsed. Expand it anytime.')}
+                      </p>
                     </div>
                   </div>
+
+                  <div className='flex flex-wrap items-center gap-2'>
+                    {visibleQuickActions.map((action) => (
+                      <CompactQuickAction key={action.title} action={action} />
+                    ))}
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      className='bg-background/70 h-8 min-w-28'
+                      aria-expanded={setupGuideExpanded}
+                      aria-controls={setupGuideId}
+                      onClick={handleSetupGuideToggle}
+                    >
+                      <ChevronDown data-icon='inline-start' />
+                      {t('Show setup guide')}
+                    </Button>
+                  </div>
                 </div>
-              </CardStaggerItem>
-            </CardStaggerContainer>
+              </div>
+            </div>
           )}
 
-          <SummaryCards />
-
-          {showContentPanels && (
-            <CardStaggerContainer
-              className={cn(
-                'grid grid-cols-1 gap-4',
-                showLeftContentPanels &&
-                  showUptimePanel &&
-                  'xl:grid-cols-[minmax(0,1fr)_22rem]'
-              )}
-            >
-              {showLeftContentPanels && (
-                <div
-                  className={cn(
-                    'grid min-w-0 grid-cols-1 gap-4',
-                    (showApiInfoPanel ||
-                      showAnnouncementsPanel ||
-                      showFAQPanel) &&
-                      'lg:grid-cols-2'
-                  )}
+          <ChartScene
+            label={t('Overview')}
+            value={
+              charts.some((chart) => chart.value === view) ? view : 'usage'
+            }
+            onValueChange={setView}
+            charts={charts.map((chart) => ({
+              ...chart,
+              content: (
+                <Suspense
+                  fallback={
+                    <Skeleton
+                      role='status'
+                      aria-label={t('Loading')}
+                      className='h-64 w-full rounded-[18px]'
+                    />
+                  }
                 >
-                  {isAdmin && (
-                    <CardStaggerItem className='lg:col-span-2'>
-                      <PerformanceHealthPanel />
-                    </CardStaggerItem>
-                  )}
-                  {showApiInfoPanel && (
-                    <CardStaggerItem>
-                      <ApiInfoPanel />
-                    </CardStaggerItem>
-                  )}
-                  {showAnnouncementsPanel && (
-                    <CardStaggerItem>
-                      <AnnouncementsPanel />
-                    </CardStaggerItem>
-                  )}
-                  {showFAQPanel && (
-                    <CardStaggerItem>
-                      <FAQPanel />
-                    </CardStaggerItem>
-                  )}
-                </div>
-              )}
-              {showUptimePanel && (
-                <CardStaggerItem>
-                  <UptimePanel />
-                </CardStaggerItem>
-              )}
-            </CardStaggerContainer>
-          )}
+                  {chart.content}
+                </Suspense>
+              ),
+            }))}
+          />
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>

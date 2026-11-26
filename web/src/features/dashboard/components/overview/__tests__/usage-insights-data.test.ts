@@ -76,9 +76,13 @@ describe('calculateUsageInsights', () => {
       completionTokens: 1_000_000,
       totalTokens: 3_000_000,
       cacheTokens: 1_000_000,
-      officialCost: 16,
-      actualCoveredCost: 3,
-      savings: 13,
+      requestCount: 6,
+      comparison: {
+        officialCost: 16,
+        actualCost: 3,
+        savings: 13,
+        requestCount: 6,
+      },
     })
   })
 
@@ -98,8 +102,49 @@ describe('calculateUsageInsights', () => {
 
     expect(result.totalTokens).toBe(150)
     expect(result.cacheTokens).toBe(20)
-    expect(result.officialCost).toBe(0)
-    expect(result.actualCoveredCost).toBe(0)
-    expect(result.savings).toBe(0)
+    expect(result.comparison).toBeNull()
+  })
+
+  test('shows the signed difference only for traffic matched to reference prices', () => {
+    const rows: UserUsageSummaryItem[] = [
+      {
+        model_name: 'matched',
+        request_count: 2,
+        prompt_tokens: 1_000_000,
+        completion_tokens: 0,
+        cache_tokens: 0,
+        quota: 50,
+      },
+      {
+        model_name: 'without-units',
+        request_count: 1,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        cache_tokens: 0,
+        quota: 1_000,
+      },
+      {
+        model_name: 'unmatched',
+        request_count: 3,
+        prompt_tokens: 1_000_000,
+        completion_tokens: 0,
+        cache_tokens: 0,
+        quota: 1_000,
+      },
+    ]
+    const pricing = ['matched', 'without-units'].map((model_name) =>
+      pricingModel({ model_name, reference_price: { input_usd: 2 } })
+    )
+
+    const result = calculateUsageInsights(rows, pricing, 10)
+
+    expect(result.requestCount).toBe(6)
+    expect(result.comparison).toEqual({
+      officialCost: 2,
+      actualCost: 5,
+      savings: -3,
+      requestCount: 2,
+    })
+    expect(calculateUsageInsights(rows, pricing, 0).comparison).toBeNull()
   })
 })

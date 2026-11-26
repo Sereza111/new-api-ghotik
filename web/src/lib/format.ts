@@ -78,6 +78,8 @@ export function formatQuota(quota: number): string {
   })
 }
 
+export { formatWalletBalance } from './currency'
+
 /**
  * Parse quota from the current display input back to quota units.
  */

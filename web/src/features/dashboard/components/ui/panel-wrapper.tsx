@@ -68,7 +68,7 @@ export function PanelWrapper(props: PanelWrapperProps) {
   const resolvedEmptyMessage = props.emptyMessage ?? t('No data available')
   const height = props.height ?? 'h-64'
   const frameClassName = cn(
-    'overflow-hidden rounded-md border bg-card shadow-[inset_0_1px_0_color-mix(in_oklch,var(--foreground)_3%,transparent)]',
+    'overflow-hidden rounded-[18px] border border-border/65 bg-card',
     props.className
   )
 
@@ -89,8 +89,7 @@ export function PanelWrapper(props: PanelWrapperProps) {
         <PanelHeader title={props.title} description={props.description} />
         <div
           className={cn(
-            'text-muted-foreground flex items-center justify-center px-4 text-sm',
-            height,
+            'text-muted-foreground flex min-h-20 items-center justify-center px-4 py-5 text-center text-sm',
             props.contentClassName
           )}
         >

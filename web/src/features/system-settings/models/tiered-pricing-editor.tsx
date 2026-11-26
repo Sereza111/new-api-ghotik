@@ -103,6 +103,8 @@ import {
 } from './billing-time-fields'
 import { DraftNumberInput } from './draft-number-input'
 import { RequestSimulation } from './request-simulation'
+import { readSimpleContextTiers } from './simple-context-pricing'
+import { SimpleContextPricingEditor } from './simple-context-pricing-editor'
 import { VisualBillingDocumentEditor } from './visual-billing-document-editor'
 
 type Preset = {
@@ -1054,13 +1056,14 @@ function LlmPromptHelper({ modelName }: LlmPromptHelperProps) {
 export type TieredPricingEditorProps = {
   currency?: PricingCurrency
   modelName?: string
+  preferSimpleEditor?: boolean
   billingExpr: string
   requestRuleExpr: string
   onBillingExprChange: (next: string) => void
   onRequestRuleExprChange: (next: string) => void
 }
 
-type EditorMode = 'visual' | 'raw'
+type EditorMode = 'simple' | 'visual' | 'raw'
 
 function parseTierEditorDocument(source: string): VisualBillingDocument | null {
   return parseVisualBillingDocument(
@@ -1068,9 +1071,19 @@ function parseTierEditorDocument(source: string): VisualBillingDocument | null {
   )
 }
 
+function editorModeForDocument(
+  document: VisualBillingDocument | null,
+  preferSimpleEditor: boolean
+): EditorMode {
+  if (!document) return 'raw'
+  if (preferSimpleEditor && readSimpleContextTiers(document)) return 'simple'
+  return 'visual'
+}
+
 export const TieredPricingEditor = memo(function TieredPricingEditor({
   currency = USD_PRICING_CURRENCY,
   modelName,
+  preferSimpleEditor = false,
   billingExpr: currentExpr,
   requestRuleExpr: currentRequestRuleExpr,
   onBillingExprChange,
@@ -1082,7 +1095,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       parseTierEditorDocument(currentExpr)
     )
   const [editorMode, setEditorMode] = useState<EditorMode>(() =>
-    visualDocument ? 'visual' : 'raw'
+    editorModeForDocument(visualDocument, preferSimpleEditor)
   )
   const [baseExpr, setBaseExpr] = useState(currentExpr)
   const [ruleExpr, setRuleExpr] = useState(currentRequestRuleExpr)
@@ -1098,21 +1111,28 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
     loadedModel.current = modelName
     const document = parseTierEditorDocument(currentExpr)
     setVisualDocument(document)
-    setEditorMode(document ? 'visual' : 'raw')
+    setEditorMode(editorModeForDocument(document, preferSimpleEditor))
     setBaseExpr(currentExpr)
     setRuleExpr(currentRequestRuleExpr)
     setRawExpr(combineBillingExpr(currentExpr, currentRequestRuleExpr))
     setRequestRuleGroups(tryParseRequestRuleExpr(currentRequestRuleExpr) || [])
-  }, [modelName, currentExpr, currentRequestRuleExpr])
+  }, [modelName, currentExpr, currentRequestRuleExpr, preferSimpleEditor])
 
   const serialized = useMemo(
     () =>
       visualDocument ? serializeVisualBillingDocument(visualDocument) : null,
     [visualDocument]
   )
-  const invalidDraft = editorMode === 'visual' && serialized?.ok === false
+  const invalidDraft = editorMode !== 'raw' && serialized?.ok === false
   const canUseVisualRules =
     !ruleExpr || tryParseRequestRuleExpr(ruleExpr) !== null
+  const simpleDocument = useMemo(
+    () => parseTierEditorDocument(baseExpr),
+    [baseExpr]
+  )
+  const canUseSimplePrices = Boolean(
+    simpleDocument && readSimpleContextTiers(simpleDocument)
+  )
   const effectiveExpr = baseExpr
 
   const handleDocumentChange = useCallback(
@@ -1143,7 +1163,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
     (next: EditorMode) => {
       if (next === editorMode) return
       if (invalidDraft) return
-      if (next === 'visual') {
+      if (next !== 'raw') {
         const document = parseTierEditorDocument(baseExpr)
         if (!document) {
           toast.error(
@@ -1153,6 +1173,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
           )
           return
         }
+        if (next === 'simple' && !readSimpleContextTiers(document)) return
         setVisualDocument(document)
         setRequestRuleGroups(tryParseRequestRuleExpr(ruleExpr) || [])
       } else {
@@ -1172,12 +1193,12 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       setBaseExpr(preset.expr)
       setRuleExpr(rules)
       setVisualDocument(document)
-      setEditorMode(document ? 'visual' : 'raw')
+      setEditorMode(editorModeForDocument(document, preferSimpleEditor))
       setRequestRuleGroups(groups)
       onBillingExprChange(preset.expr)
       onRequestRuleExprChange(rules)
     },
-    [onBillingExprChange, onRequestRuleExprChange]
+    [onBillingExprChange, onRequestRuleExprChange, preferSimpleEditor]
   )
 
   const handleRuleGroupsChange = useCallback(
@@ -1197,6 +1218,9 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
           <FieldLabel>{t('Editor mode')}</FieldLabel>
           <Select
             items={[
+              ...(canUseSimplePrices
+                ? [{ value: 'simple', label: t('Simple prices') }]
+                : []),
               { value: 'visual', label: t('Visual editor') },
               { value: 'raw', label: t('Expression editor') },
             ]}
@@ -1212,6 +1236,9 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
             </SelectTrigger>
             <SelectContent alignItemWithTrigger={false}>
               <SelectGroup>
+                {canUseSimplePrices && (
+                  <SelectItem value='simple'>{t('Simple prices')}</SelectItem>
+                )}
                 <SelectItem value='visual'>{t('Visual editor')}</SelectItem>
                 <SelectItem value='raw' disabled={invalidDraft}>
                   {t('Expression editor')}
@@ -1235,6 +1262,14 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       <PresetSection applyPreset={applyPreset} />
 
       <div className='bg-muted/30 space-y-3 rounded-md border p-3'>
+        {editorMode === 'simple' && visualDocument && (
+          <SimpleContextPricingEditor
+            document={visualDocument}
+            currency={currency}
+            issues={serialized && !serialized.ok ? serialized.issues : []}
+            onChange={handleDocumentChange}
+          />
+        )}
         {editorMode === 'visual' && visualDocument && (
           <VisualBillingDocumentEditor
             document={visualDocument}
@@ -1254,7 +1289,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
           </p>
         )}
 
-        {editorMode === 'visual' && (
+        {editorMode !== 'raw' && (
           <div className='space-y-3 border-t pt-3'>
             <div className='space-y-1'>
               <h4 className='text-sm font-medium'>

@@ -143,6 +143,7 @@ export function DefaultAboutContent() {
               />
             }
           >
+            <img src='/logo.png' alt='' className='size-5 object-contain' />
             {t('Source project')}
             <ArrowUpRight data-icon='inline-end' />
           </Button>

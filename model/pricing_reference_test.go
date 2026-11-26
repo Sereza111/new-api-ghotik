@@ -30,12 +30,22 @@ func TestGetPricingReferencePriceReturnsCatalogPrices(t *testing.T) {
 }
 
 func TestGetPricingReferencePriceReturnsAstraStandardPrices(t *testing.T) {
-	referencePrice := getPricingReferencePrice("gpt-6-astra")
-
-	require.NotNil(t, referencePrice)
-	assert.Equal(t, 10.0, referencePrice.InputUSD)
-	assert.Equal(t, 50.0, referencePrice.OutputUSD)
-	assert.Zero(t, referencePrice.RequestUSD)
+	for _, tc := range []struct {
+		model         string
+		input, output float64
+	}{
+		{model: "gpt-6-astra", input: 10, output: 50},
+		{model: "gpt-6.2-astra", input: 8, output: 40},
+		{model: "gpt-6.2-sol", input: 2, output: 10},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			referencePrice := getPricingReferencePrice(tc.model)
+			require.NotNil(t, referencePrice)
+			assert.Equal(t, tc.input, referencePrice.InputUSD)
+			assert.Equal(t, tc.output, referencePrice.OutputUSD)
+			assert.Zero(t, referencePrice.RequestUSD)
+		})
+	}
 }
 
 func TestGetPricingReferencePriceReturnsImageModelPrices(t *testing.T) {

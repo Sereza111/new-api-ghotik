@@ -27,12 +27,15 @@ export interface ReferralLevel {
 
 export interface ReferralOverview {
   referral_code: string
+  membership_card_number: string
   registered_count: number
   qualified_count: number
   available_quota: number
   pending_quota: number
   lifetime_quota: number
   channel_reward_quota: number
+  invitee_reward_quota: number
+  qualification_days: number
   topup_reward_percent: number
   level: ReferralLevel
 }

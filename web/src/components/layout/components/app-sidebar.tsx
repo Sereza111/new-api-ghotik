@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, useReducedMotion } from 'motion/react'
 
 import { Sidebar, SidebarContent, SidebarRail } from '@/components/ui/sidebar'
 import { useLayout } from '@/context/layout-provider'
@@ -24,6 +24,7 @@ import { useSidebarView } from '@/hooks/use-sidebar-view'
 import { MOTION_TRANSITION, MOTION_VARIANTS } from '@/lib/motion'
 
 import { NavGroup } from './nav-group'
+import { SidebarNavigation } from './sidebar-navigation'
 import { SidebarViewHeader } from './sidebar-view-header'
 
 /**
@@ -54,7 +55,7 @@ export function AppSidebar() {
 
       <SidebarContent className='py-2'>
         <AnimatePresence mode='wait' initial={false}>
-          <motion.div
+          <SidebarNavigation
             key={key}
             initial={
               shouldReduce ? false : MOTION_VARIANTS.sidebarSlide.initial
@@ -62,12 +63,11 @@ export function AppSidebar() {
             animate={MOTION_VARIANTS.sidebarSlide.animate}
             exit={shouldReduce ? undefined : MOTION_VARIANTS.sidebarSlide.exit}
             transition={MOTION_TRANSITION.fast}
-            className='flex flex-col'
           >
             {navGroups.map((props) => (
               <NavGroup key={props.id || props.title} {...props} />
             ))}
-          </motion.div>
+          </SidebarNavigation>
         </AnimatePresence>
       </SidebarContent>
 

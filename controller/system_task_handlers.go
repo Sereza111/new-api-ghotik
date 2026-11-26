@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -11,8 +14,8 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
-// RegisterScheduledSystemTasks wires the periodic channel test, upstream model
-// update, and async task polling (Midjourney / Suno / video) jobs into the
+// RegisterScheduledSystemTasks wires periodic channel tests, upstream model
+// updates, Telegram referral maturity checks, and async task polling into the
 // system task framework so a DB lease dedups execution across multiple master
 // instances and each run is recorded as one task row. Call this before
 // service.StartSystemTaskRunner.
@@ -21,6 +24,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
+	service.RegisterSystemTaskHandler(telegramReferralMaturityHandler{})
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and
@@ -149,6 +153,108 @@ func (asyncTaskPollHandler) NewPayload() any { return nil }
 func (asyncTaskPollHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
 	summary := service.RunTaskPollingOnce(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+type telegramReferralMaturityHandler struct{}
+
+func (telegramReferralMaturityHandler) Type() string {
+	return model.SystemTaskTypeTelegramReferralMaturity
+}
+
+func (telegramReferralMaturityHandler) Enabled() bool {
+	return strings.TrimSpace(common.TelegramBotToken) != "" && model.HasDueTelegramPromotions(time.Now().Unix())
+}
+
+func (telegramReferralMaturityHandler) Interval() time.Duration { return 5 * time.Minute }
+
+func (telegramReferralMaturityHandler) NewPayload() any { return nil }
+
+type telegramReferralMaturitySummary struct {
+	Checked int `json:"checked"`
+	Settled int `json:"settled"`
+	Revoked int `json:"revoked"`
+	Retried int `json:"retried"`
+}
+
+type telegramReferralMembershipVerifier func(context.Context, string, int64) (bool, error)
+type telegramPromotionSettler func(int, int64) (*model.TelegramPromotionSettlement, bool, error)
+type telegramPromotionRevoker func(int, int64, string) (bool, error)
+
+func (telegramReferralMaturityHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	now := time.Now().Unix()
+	candidates, err := model.ListDueTelegramPromotions(now, 100)
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		return
+	}
+	summary, runErr := processTelegramReferralMaturityCandidates(
+		ctx,
+		now,
+		candidates,
+		service.TelegramIsChannelMember,
+		model.SettleDueTelegramPromotion,
+		model.RevokeDueTelegramPromotion,
+	)
+	if runErr != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, runErr)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+func processTelegramReferralMaturityCandidates(
+	ctx context.Context,
+	now int64,
+	candidates []model.TelegramPromotionCandidate,
+	verify telegramReferralMembershipVerifier,
+	settle telegramPromotionSettler,
+	revoke telegramPromotionRevoker,
+) (telegramReferralMaturitySummary, error) {
+	summary := telegramReferralMaturitySummary{}
+	var runErrors []error
+	for _, candidate := range candidates {
+		if err := ctx.Err(); err != nil {
+			return summary, err
+		}
+		summary.Checked++
+		telegramId, err := strconv.ParseInt(candidate.TelegramId, 10, 64)
+		if err != nil || telegramId <= 0 {
+			changed, revokeErr := revoke(candidate.BonusId, now, "invalid_telegram_id")
+			if revokeErr != nil {
+				runErrors = append(runErrors, revokeErr)
+				summary.Retried++
+			} else if changed {
+				summary.Revoked++
+			}
+			continue
+		}
+
+		active, err := verify(ctx, candidate.Channel, telegramId)
+		if err != nil {
+			runErrors = append(runErrors, err)
+			summary.Retried++
+			continue
+		}
+		if !active {
+			changed, revokeErr := revoke(candidate.BonusId, now, "not_subscribed_at_maturity")
+			if revokeErr != nil {
+				runErrors = append(runErrors, revokeErr)
+				summary.Retried++
+			} else if changed {
+				summary.Revoked++
+			}
+			continue
+		}
+
+		_, changed, settleErr := settle(candidate.BonusId, now)
+		if settleErr != nil {
+			runErrors = append(runErrors, settleErr)
+			summary.Retried++
+		} else if changed {
+			summary.Settled++
+		}
+	}
+	return summary, errors.Join(runErrors...)
 }
 
 func finishSystemTaskHandler(task *model.SystemTask, runnerID string, status model.SystemTaskStatus, result any, runErr error) {

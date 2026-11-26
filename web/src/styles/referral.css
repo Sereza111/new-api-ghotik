@@ -28,6 +28,11 @@ For commercial licensing, please contact support@quantumnous.com
   --referral-metal-ink: #f2f7fa;
 }
 
+.referral-member-stage {
+  min-width: 0;
+  perspective: 1100px;
+}
+
 .referral-member-card[data-tier='bronze'],
 .referral-level[data-tier='bronze'] {
   --referral-metal-dark: #512e26;
@@ -53,16 +58,22 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .referral-member-card {
+  --referral-card-rotate-x: 0deg;
+  --referral-card-rotate-y: 0deg;
+  --referral-card-glare-x: 50%;
+  --referral-card-glare-y: 35%;
   position: relative;
-  min-height: 268px;
+  isolation: isolate;
+  aspect-ratio: 1.586 / 1;
+  min-height: 0;
   gap: 0;
-  padding-top: 24px;
+  padding-top: 20px;
   border: 1px solid
     color-mix(in srgb, var(--referral-metal-light) 60%, transparent);
-  border-radius: 20px;
+  border-radius: 18px;
   color: var(--referral-metal-ink);
   background:
-    linear-gradient(120deg, transparent 25%, #ffffff16 45%, transparent 62%),
+    linear-gradient(118deg, transparent 18%, #ffffff17 43%, transparent 62%),
     linear-gradient(
       135deg,
       var(--referral-metal-dark),
@@ -70,9 +81,85 @@ For commercial licensing, please contact support@quantumnous.com
       var(--referral-metal-light)
     );
   box-shadow:
-    inset 0 1px 0 #ffffff32,
-    0 16px 36px -24px
-      color-mix(in srgb, var(--referral-metal-dark) 60%, transparent);
+    inset 0 1px 0 #ffffff55,
+    inset 0 -1px 0 #00000035,
+    inset 0 0 0 1px #ffffff0d,
+    0 26px 60px -34px
+      color-mix(in srgb, var(--referral-metal-dark) 88%, transparent),
+    0 10px 22px -16px #00000080;
+  transform: rotateX(var(--referral-card-rotate-x))
+    rotateY(var(--referral-card-rotate-y));
+  transform-style: preserve-3d;
+  transition:
+    transform 180ms ease-out,
+    box-shadow 180ms ease-out;
+  will-change: transform;
+}
+
+.referral-member-card::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  z-index: 1;
+  border: 1px solid #ffffff1f;
+  border-radius: 13px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 20px #ffffff08,
+    0 0 0 1px #00000012;
+}
+
+.referral-member-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    #ffffff1f 47%,
+    #ffffff05 56%,
+    transparent 70%
+  );
+  mix-blend-mode: screen;
+  opacity: 0.75;
+}
+
+.referral-member-layer {
+  z-index: 4;
+  transform: translateZ(22px);
+}
+
+.referral-member-texture,
+.referral-member-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.referral-member-texture {
+  z-index: 1;
+  opacity: 0.34;
+  background:
+    repeating-linear-gradient(108deg, #ffffff0d 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(18deg, #0000000c 0 1px, transparent 1px 7px);
+  mix-blend-mode: soft-light;
+}
+
+.referral-member-glare {
+  z-index: 2;
+  background: radial-gradient(
+    circle at var(--referral-card-glare-x) var(--referral-card-glare-y),
+    #ffffff58 0,
+    #ffffff1d 13%,
+    transparent 43%
+  );
+  mix-blend-mode: screen;
+  opacity: 0.78;
+  transition: opacity 180ms ease-out;
 }
 
 .referral-member-card > [data-slot='card-header'],
@@ -89,7 +176,8 @@ For commercial licensing, please contact support@quantumnous.com
   right: -150px;
   border: 1px solid currentColor;
   border-radius: 50%;
-  opacity: 0.13;
+  z-index: 3;
+  opacity: 0.15;
   pointer-events: none;
   box-shadow:
     0 0 0 22px #ffffff09,
@@ -102,17 +190,69 @@ For commercial licensing, please contact support@quantumnous.com
   place-items: center;
   width: 72px;
   aspect-ratio: 1;
-  border: 1px solid currentColor;
+  border: 1px solid #ffffff65;
   border-radius: 50%;
-  opacity: 0.75;
+  opacity: 0.88;
   flex-shrink: 0;
-  box-shadow: 0 0 0 7px #ffffff09;
+  background: #ffffff0b;
+  box-shadow:
+    inset 0 1px 0 #ffffff50,
+    inset 0 -12px 22px #0000001c,
+    0 0 0 7px #ffffff09,
+    0 12px 25px -16px #000000b3;
+  transform: translateZ(12px);
+}
+
+.referral-member-number {
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 2px #00000045;
+  overflow-wrap: anywhere;
 }
 
 .referral-member-card .referral-member-footer {
   border-top: 1px solid #ffffff24;
-  background: #ffffff09;
+  background: #ffffff0d;
   padding-block: 16px;
+  backdrop-filter: blur(8px);
+}
+
+.referral-promotion {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklch, var(--primary) 35%, var(--border));
+  background:
+    linear-gradient(
+      110deg,
+      color-mix(in oklch, var(--primary) 10%, transparent),
+      transparent 42%
+    ),
+    color-mix(in oklch, var(--card) 88%, var(--background));
+}
+
+.referral-promotion::after {
+  content: '';
+  position: absolute;
+  width: 180px;
+  height: 100%;
+  top: 0;
+  right: -70px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #ffffff0d, transparent);
+  transform: skewX(-18deg);
+}
+
+.referral-promotion-step {
+  position: relative;
+}
+
+.referral-promotion-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: calc(100% - 6px);
+  width: 12px;
+  height: 1px;
+  background: var(--border);
 }
 
 .referral-level-progress [data-slot='progress-track'] {
@@ -175,6 +315,13 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 @media (max-width: 400px) {
+  .referral-member-card {
+    aspect-ratio: auto;
+    min-height: 268px;
+    border-radius: 15px;
+    padding-top: 15px;
+  }
+
   .referral-member-card > [data-slot='card-header'],
   .referral-member-card > [data-slot='card-content'],
   .referral-member-card > [data-slot='card-footer'] {
@@ -182,6 +329,35 @@ For commercial licensing, please contact support@quantumnous.com
   }
 
   .referral-member-emblem {
-    width: 56px;
+    width: 52px;
+  }
+
+  .referral-member-number {
+    font-size: 0.875rem;
+    letter-spacing: 0.09em;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .referral-member-card:hover {
+    box-shadow:
+      inset 0 1px 0 #ffffff60,
+      inset 0 -1px 0 #0000003d,
+      inset 0 0 0 1px #ffffff12,
+      0 34px 72px -36px
+        color-mix(in srgb, var(--referral-metal-dark) 94%, transparent),
+      0 14px 28px -18px #0000008a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .referral-member-card {
+    transform: none;
+    transition: none;
+    will-change: auto;
+  }
+
+  .referral-member-glare {
+    transition: none;
   }
 }

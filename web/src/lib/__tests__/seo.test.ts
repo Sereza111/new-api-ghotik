@@ -41,7 +41,7 @@ describe('SEO metadata', () => {
 
     expect(metadata.indexable).toBe(true)
     expect(metadata.canonicalPath).toBe('/pricing')
-    expect(metadata.title).toContain('New API')
+    expect(metadata.title).toMatch(/\| VL API$/)
     expect(metadata.description).toContain('моделей')
   })
 

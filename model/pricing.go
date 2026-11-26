@@ -61,6 +61,8 @@ type PricingReferencePrice struct {
 
 var defaultPricingReferencePrices = map[string]PricingReferencePrice{
 	"gpt-6-astra":            {InputUSD: 10, OutputUSD: 50},
+	"gpt-6.2-astra":          {InputUSD: 8, OutputUSD: 40},
+	"gpt-6.2-sol":            {InputUSD: 2, OutputUSD: 10},
 	"gpt-5.4":                {InputUSD: 2.5, OutputUSD: 15},
 	"gpt-5.4-mini":           {InputUSD: 0.75, OutputUSD: 4.5},
 	"gpt-5.5":                {InputUSD: 5, OutputUSD: 30},
