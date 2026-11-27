@@ -488,26 +488,14 @@ export const PromptInput = ({
 
   // Refs
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const anchorRef = useRef<HTMLSpanElement>(null)
   const formRef = useRef<HTMLFormElement | null>(null)
-
-  // Find nearest form to scope drag & drop
-  useEffect(() => {
-    const root = anchorRef.current?.closest('form')
-    if (root instanceof HTMLFormElement) {
-      formRef.current = root
-    }
-  }, [])
+  const submitting = useRef(false)
 
   // ----- Local attachments (only used when no provider)
   const [items, setItems] = useState<(FileUIPart & { id: string })[]>([])
   const itemsRef = useRef(items)
   const attachmentSizes = useRef(new Map<string, number>())
   const files = usingProvider ? controller.attachments.files : items
-
-  useEffect(() => {
-    itemsRef.current = items
-  }, [items])
 
   const openFileDialogLocal = useCallback(() => {
     inputRef.current?.click()
@@ -542,73 +530,71 @@ export const PromptInput = ({
   const addLocal = useCallback(
     (fileList: File[] | FileList) => {
       const incoming = [...fileList]
-      const accepted = incoming.filter((f) => matchesAccept(f))
-      if (incoming.length && accepted.length === 0) {
+      if (!incoming.length) return
+      const unsupported = incoming.find((file) => !matchesAccept(file))
+      if (unsupported) {
         onError?.({
           code: 'accept',
-          message: t('No files match the accepted types.'),
+          message: t('Unsupported file type: {{name}}. No files were added.', {
+            name: unsupported.name,
+          }),
         })
         return
       }
-      const withinSize = (f: File) =>
-        maxFileSize ? f.size <= maxFileSize : true
-      const sized = accepted.filter(withinSize)
-      if (accepted.length > 0 && sized.length === 0) {
+      const tooLarge =
+        maxFileSize == null
+          ? undefined
+          : incoming.find((file) => file.size > maxFileSize)
+      if (tooLarge) {
         onError?.({
           code: 'max_file_size',
-          message: t('All files exceed the maximum size.'),
+          message: t('File exceeds the maximum size: {{name}}.', {
+            name: tooLarge.name,
+          }),
         })
         return
       }
-
-      setItems((prev) => {
-        const capacity =
-          typeof maxFiles === 'number'
-            ? Math.max(0, maxFiles - prev.length)
-            : undefined
-        const capped =
-          typeof capacity === 'number' ? sized.slice(0, capacity) : sized
-        if (typeof capacity === 'number' && sized.length > capacity) {
-          onError?.({
-            code: 'max_files',
-            message: t('Too many files. Some were not added.'),
-          })
+      const prev = itemsRef.current
+      if (maxFiles != null && prev.length + incoming.length > maxFiles) {
+        onError?.({
+          code: 'max_files',
+          message: t('Too many files. Some were not added.'),
+        })
+        return
+      }
+      const previousSize = prev.reduce(
+        (total, item) => total + (attachmentSizes.current.get(item.id) ?? 0),
+        0
+      )
+      const additionalSize = incoming.reduce(
+        (total, file) => total + file.size,
+        0
+      )
+      if (
+        maxTotalFileSize != null &&
+        previousSize + additionalSize > maxTotalFileSize
+      ) {
+        onError?.({
+          code: 'max_total_file_size',
+          message: t('Attachments can total up to {{size}} MB per message.', {
+            size: Math.floor(maxTotalFileSize / (1024 * 1024)),
+          }),
+        })
+        return
+      }
+      const next = incoming.map((file) => {
+        const id = nanoid()
+        attachmentSizes.current.set(id, file.size)
+        return {
+          id,
+          type: 'file' as const,
+          url: URL.createObjectURL(file),
+          mediaType: file.type,
+          filename: file.name,
         }
-        const next: (FileUIPart & { id: string })[] = []
-        let totalSize = prev.reduce(
-          (total, file) => total + (attachmentSizes.current.get(file.id) ?? 0),
-          0
-        )
-        let exceededTotalSize = false
-        for (const file of capped) {
-          if (
-            maxTotalFileSize != null &&
-            totalSize + file.size > maxTotalFileSize
-          ) {
-            exceededTotalSize = true
-            continue
-          }
-          totalSize += file.size
-          const id = nanoid()
-          attachmentSizes.current.set(id, file.size)
-          next.push({
-            id,
-            type: 'file',
-            url: URL.createObjectURL(file),
-            mediaType: file.type,
-            filename: file.name,
-          })
-        }
-        if (exceededTotalSize) {
-          onError?.({
-            code: 'max_total_file_size',
-            message: t('Attachments can total up to {{size}} MB per message.', {
-              size: Math.floor((maxTotalFileSize ?? 0) / (1024 * 1024)),
-            }),
-          })
-        }
-        return [...prev, ...next]
       })
+      itemsRef.current = [...prev, ...next]
+      setItems(itemsRef.current)
     },
     [matchesAccept, maxFiles, maxFileSize, maxTotalFileSize, onError, t]
   )
@@ -625,15 +611,16 @@ export const PromptInput = ({
     () =>
       controller
         ? (id: string) => controller.attachments.remove(id)
-        : (id: string) =>
-            setItems((prev) => {
-              const found = prev.find((file) => file.id === id)
-              attachmentSizes.current.delete(id)
-              if (found?.url) {
-                URL.revokeObjectURL(found.url)
-              }
-              return prev.filter((file) => file.id !== id)
-            }),
+        : (id: string) => {
+            const prev = itemsRef.current
+            const found = prev.find((file) => file.id === id)
+            attachmentSizes.current.delete(id)
+            if (found?.url) {
+              URL.revokeObjectURL(found.url)
+            }
+            itemsRef.current = prev.filter((file) => file.id !== id)
+            setItems(itemsRef.current)
+          },
     [controller]
   )
 
@@ -641,16 +628,16 @@ export const PromptInput = ({
     () =>
       controller
         ? () => controller.attachments.clear()
-        : () =>
-            setItems((prev) => {
-              for (const file of prev) {
-                attachmentSizes.current.delete(file.id)
-                if (file.url) {
-                  URL.revokeObjectURL(file.url)
-                }
+        : () => {
+            for (const file of itemsRef.current) {
+              attachmentSizes.current.delete(file.id)
+              if (file.url) {
+                URL.revokeObjectURL(file.url)
               }
-              return []
-            }),
+            }
+            itemsRef.current = []
+            setItems([])
+          },
     [controller]
   )
 
@@ -678,6 +665,7 @@ export const PromptInput = ({
 
   // Attach drop handlers on nearest form and document (opt-in)
   useEffect(() => {
+    if (globalDrop) return
     const form = formRef.current
     if (!form) return
 
@@ -700,7 +688,7 @@ export const PromptInput = ({
       form.removeEventListener('dragover', onDragOver)
       form.removeEventListener('drop', onDrop)
     }
-  }, [add])
+  }, [add, globalDrop])
 
   useEffect(() => {
     if (!globalDrop) return
@@ -740,6 +728,7 @@ export const PromptInput = ({
   const handleChange: ChangeEventHandler<HTMLInputElement> = (event) => {
     if (event.currentTarget.files) {
       add(event.currentTarget.files)
+      event.currentTarget.value = ''
     }
   }
 
@@ -748,8 +737,10 @@ export const PromptInput = ({
     const blob = await response.blob()
     return new Promise((resolve, reject) => {
       const reader = new FileReader()
-      reader.onloadend = () => resolve(reader.result as string)
-      reader.onerror = reject
+      reader.addEventListener('load', () => resolve(reader.result as string), {
+        once: true,
+      })
+      reader.addEventListener('error', reject, { once: true })
       reader.readAsDataURL(blob)
     })
   }
@@ -766,8 +757,10 @@ export const PromptInput = ({
     [files, add, remove, clear, openFileDialog]
   )
 
-  const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
+  const handleSubmit: FormEventHandler<HTMLFormElement> = async (event) => {
     event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
 
     const form = event.currentTarget
     const text = usingProvider
@@ -783,57 +776,46 @@ export const PromptInput = ({
       form.reset()
     }
 
-    // Convert blob URLs to data URLs asynchronously
-    Promise.all(
-      files.map(async ({ id, ...item }) => {
-        if (item.url && item.url.startsWith('blob:')) {
-          return {
-            ...item,
-            url: await convertBlobUrlToDataUrl(item.url),
-          }
+    try {
+      const convertedFiles: FileUIPart[] = []
+      try {
+        for (const { id, ...item } of files) {
+          const url = item.url.startsWith('blob:')
+            ? await convertBlobUrlToDataUrl(item.url)
+            : item.url
+          convertedFiles.push({ ...item, url })
         }
-        return item
-      })
-    )
-      .then((convertedFiles: FileUIPart[]) => {
-        try {
-          const result = onSubmit({ text, files: convertedFiles }, event)
-
-          // Handle both sync and async onSubmit
-          if (result instanceof Promise) {
-            result
-              .then(() => {
-                clear()
-                if (usingProvider) {
-                  controller.textInput.clear()
-                }
-              })
-              .catch(() => {
-                // Don't clear on error - user may want to retry
-              })
-          } else {
-            // Sync function completed without throwing, clear attachments
-            clear()
-            if (usingProvider) {
-              controller.textInput.clear()
-            }
-          }
-        } catch {
-          // Don't clear on error - user may want to retry
-        }
-      })
-      .catch(() => {
+      } catch {
         onError?.({
           code: 'file_read',
           message: t('An unexpected error occurred'),
         })
-      })
+        return
+      }
+      await onSubmit({ text, files: convertedFiles }, event)
+      if (usingProvider) {
+        for (const file of files) controller.attachments.remove(file.id)
+        controller.textInput.clear()
+      } else {
+        const sent = new Set(files.map((file) => file.id))
+        itemsRef.current = itemsRef.current.filter((file) => {
+          if (!sent.has(file.id)) return true
+          attachmentSizes.current.delete(file.id)
+          URL.revokeObjectURL(file.url)
+          return false
+        })
+        setItems(itemsRef.current)
+      }
+    } catch {
+      // The caller reports submission failures and the draft remains available for retry.
+    } finally {
+      submitting.current = false
+    }
   }
 
   // Render with or without local provider
   const inner = (
     <>
-      <span aria-hidden='true' className='hidden' ref={anchorRef} />
       <input
         accept={accept}
         aria-label={t('Upload files')}
@@ -845,6 +827,7 @@ export const PromptInput = ({
         type='file'
       />
       <form
+        ref={formRef}
         className={cn('w-full', className)}
         onSubmit={handleSubmit}
         {...props}

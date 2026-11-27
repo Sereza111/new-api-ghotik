@@ -18,19 +18,21 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, it } from 'vitest'
 
+import { getOpenAIBaseUrl } from '@/lib/api-base-url'
+
 import { getCodexSetup } from '../codex-setup'
 
 it('uses the explicitly selected model and escapes values in the copied configuration', () => {
   const setup = getCodexSetup('https://example.com/v1', 'unix', 'model"\\name')
   expect(setup.files[0].snippet).toContain('model = "model\\"\\\\name"')
-  expect(setup.files[0].snippet).toContain('review_model = "model\\"\\\\name"')
+  expect(setup.files[0].snippet).toContain('[model_providers.vl_api]')
 })
 
 describe('Codex setup guide', () => {
   it('uses the Responses provider, production base URL, and default model', () => {
     const setup = getCodexSetup('https://new-api.yozik.ru/v1', 'windows')
 
-    expect(setup.files[0]?.snippet).toContain('model = "gpt-5.6-sol"')
+    expect(setup.files[0]?.snippet).toContain('model = "gpt-6.2-sol"')
     expect(setup.files[0]?.snippet).toContain(
       'base_url = "https://new-api.yozik.ru/v1"'
     )
@@ -39,14 +41,18 @@ describe('Codex setup guide', () => {
     expect(setup.files[0]?.snippet).not.toContain('env_key')
   })
 
-  it('shows the correct Windows paths and acknowledgement', () => {
+  it('shows the correct Windows paths and excludes ignored settings', () => {
     const setup = getCodexSetup('https://new-api.yozik.ru/v1', 'windows')
 
     expect(setup.configPath).toBe('%USERPROFILE%\\.codex\\config.toml')
     expect(setup.authPath).toBe('%USERPROFILE%\\.codex\\auth.json')
-    expect(setup.files[0]?.snippet).toContain(
-      'windows_wsl_setup_acknowledged = true'
-    )
+    for (const setting of [
+      'windows_wsl_setup_acknowledged',
+      'disable_response_storage',
+      'network_access',
+    ]) {
+      expect(setup.files[0]?.snippet).not.toContain(setting)
+    }
   })
 
   it('uses home paths without Windows-only settings on macOS and Linux', () => {
@@ -66,4 +72,12 @@ describe('Codex setup guide', () => {
   "OPENAI_API_KEY": "sk-your-vl-api-key"
 }`)
   })
+})
+
+it.each([
+  ['https://host.test/', 'https://host.test/v1'],
+  ['https://host.test/gateway/v1/?q=1', 'https://host.test/gateway/v1'],
+  ['https://host.test/gateway/v1/responses', 'https://host.test/gateway/v1'],
+])('normalizes %s for OpenAI-compatible clients', (address, expected) => {
+  expect(getOpenAIBaseUrl(address)).toBe(expected)
 })

@@ -30,6 +30,7 @@ import {
   parseStreamErrorDetails,
   parseStreamMessageUpdates,
 } from '../lib'
+import { serializePlaygroundRequest } from '../lib/streaming/request-body'
 import type { ChatCompletionChunk, ChatCompletionRequest } from '../types'
 
 interface StreamEventSource {
@@ -98,7 +99,17 @@ export function createStreamRequestController(
     }
     if (generation !== requestGeneration) return
 
-    const nextSource = runtime.createSource(payload, headers)
+    let nextSource: StreamEventSource
+    try {
+      nextSource = runtime.createSource(payload, headers)
+    } catch (error) {
+      callbacks.onError(
+        error instanceof Error
+          ? error.message
+          : ERROR_MESSAGES.STREAM_START_ERROR
+      )
+      return
+    }
     source = nextSource
     refreshUsage = onPlaygroundRequestSettled()
     runtime.setStreaming(true)
@@ -236,7 +247,7 @@ export function useStreamRequest() {
           start: false,
           headers,
           method: 'POST',
-          payload: JSON.stringify(payload),
+          payload: serializePlaygroundRequest(payload),
         }) as StreamEventSource,
       setStreaming: setIsStreaming,
     })

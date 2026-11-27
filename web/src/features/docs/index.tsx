@@ -17,16 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import {
-  ArrowRight,
-  BookOpen,
-  Braces,
-  CheckCircle2,
-  Code2,
-  KeyRound,
-  MonitorCog,
-  Terminal,
-} from 'lucide-react'
+import { ArrowRight, BookOpen, Code2, MonitorCog, Terminal } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -36,9 +27,16 @@ import { PageTransition } from '@/components/page-transition'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useStatus } from '@/hooks/use-status'
+import { getOpenAIBaseUrl } from '@/lib/api-base-url'
 import { cn } from '@/lib/utils'
 
-import { getCodexSetup, type SetupFile } from './codex-setup'
+import {
+  CODEX_EXAMPLE_MODEL,
+  CODEX_TEST_COMMAND,
+  getCodexSetup,
+  type SetupFile,
+} from './codex-setup'
 import { ConnectionQuickstart } from './connection-quickstart'
 
 const CLIENTS = ['codex', 'cursor', 'openai-sdk', 'curl'] as const
@@ -73,7 +71,7 @@ function GuideFile(props: { file: SetupFile }) {
         />
       </div>
       <div className='bg-card overflow-x-auto rounded-b-md border p-4'>
-        <pre className='min-h-32 font-mono text-xs leading-6 whitespace-pre'>
+        <pre className='font-mono text-xs leading-6 whitespace-pre'>
           <code>{props.file.snippet}</code>
         </pre>
       </div>
@@ -112,23 +110,41 @@ function GuideDetails(props: { guide: ClientGuide }) {
 export function Docs() {
   const { t } = useTranslation()
   const [client, setClient] = useState<Client>('codex')
-  const origin = typeof window === 'undefined' ? '' : window.location.origin
-  const baseUrl = `${origin}/v1`
+  const { status } = useStatus()
+  const baseUrl = getOpenAIBaseUrl(status?.server_address)
 
   const getCodexGuide = (platform: 'windows' | 'unix'): ClientGuide => {
     const setup = getCodexSetup(baseUrl, platform)
     return {
       steps: [
-        t('Create an API key in the console.'),
-        t('Save the Codex configuration to {{path}}.', {
-          path: setup.configPath,
-        }),
-        t('Replace the placeholder key and save it to {{path}}.', {
-          path: setup.authPath,
-        }),
-        t('Start Codex and send a test prompt.'),
+        t(
+          'Install Node.js LTS if needed, then run the install command in your terminal.'
+        ),
+        t('Open API Keys, create a key and copy it.'),
+        t(
+          'Open {{path}} in a text editor. Add the provider settings below and keep your other settings.',
+          {
+            path: setup.configPath,
+          }
+        ),
+        t(
+          'Open {{path}}. Set OPENAI_API_KEY to your VL API key. Create the file if needed and keep any other entries.',
+          {
+            path: setup.authPath,
+          }
+        ),
+        t(
+          'Run the test command in your project folder. Look for the reply OK and the request in Usage Logs.'
+        ),
       ],
-      files: setup.files,
+      files: [
+        {
+          filename: t('Install Codex CLI'),
+          snippet: 'npm install -g @openai/codex',
+        },
+        ...setup.files,
+        { filename: t('First request'), snippet: CODEX_TEST_COMMAND },
+      ],
     }
   }
 
@@ -149,7 +165,7 @@ export function Docs() {
           filename: 'Cursor Settings',
           snippet: `${t('Base URL')}: ${baseUrl}
 ${t('API key')}: sk-your-key
-${t('Model')}: gpt-5.6-sol`,
+${t('Model')}: ${CODEX_EXAMPLE_MODEL}`,
         },
       ],
     },
@@ -171,7 +187,7 @@ client = OpenAI(
 )
 
 response = client.responses.create(
-    model="gpt-5.6-sol",
+    model="${CODEX_EXAMPLE_MODEL}",
     input="Hello",
 )
 print(response.output_text)`,
@@ -191,7 +207,7 @@ print(response.output_text)`,
           snippet: `curl ${baseUrl}/chat/completions \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer sk-your-key" \\
-  -d '{"model":"gpt-5.6-sol","messages":[{"role":"user","content":"Hello"}]}'`,
+  -d '{"model":"${CODEX_EXAMPLE_MODEL}","messages":[{"role":"user","content":"Hello"}]}'`,
         },
       ],
     },
@@ -217,7 +233,7 @@ print(response.output_text)`,
           </p>
         </header>
 
-        <ConnectionQuickstart />
+        <ConnectionQuickstart baseUrl={baseUrl} />
 
         <section className='grid border-b py-10 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12'>
           <nav aria-label={t('Applications')} className='mb-6 lg:mb-0'>
@@ -278,55 +294,6 @@ print(response.output_text)`,
             ) : (
               <GuideDetails guide={selectedGuide} />
             )}
-          </div>
-        </section>
-
-        <section className='py-10'>
-          <p className='text-primary text-xs font-medium uppercase'>
-            {t('Configuration')}
-          </p>
-          <h2 className='mt-3 max-w-2xl font-serif text-3xl font-semibold'>
-            {t('One endpoint, a predictable setup')}
-          </h2>
-          <div className='mt-8 divide-y border-y'>
-            {[
-              {
-                icon: KeyRound,
-                title: t('One key for all models'),
-                description: t(
-                  'Create one key and use it with every model allowed for its group.'
-                ),
-              },
-              {
-                icon: Braces,
-                title: t('Compatible API formats'),
-                description: t(
-                  'Use Chat Completions, Responses, embeddings, and image generation endpoints.'
-                ),
-              },
-              {
-                icon: CheckCircle2,
-                title: t('Verify before launch'),
-                description: t(
-                  'Check the model catalog and run a small test request before production traffic.'
-                ),
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className='grid gap-4 py-6 md:grid-cols-[3rem_18rem_minmax(0,1fr)] md:items-center'
-              >
-                <div className='border-border grid size-10 place-items-center rounded-md border'>
-                  <item.icon className='size-4' aria-hidden='true' />
-                </div>
-                <h3 className='font-serif text-lg font-semibold'>
-                  {item.title}
-                </h3>
-                <p className='text-muted-foreground max-w-2xl text-sm leading-6'>
-                  {item.description}
-                </p>
-              </div>
-            ))}
           </div>
         </section>
 

@@ -38,6 +38,7 @@ import { getCodexSetup, type CodexPlatform } from '@/features/docs/codex-setup'
 import { useConnectionTour } from '@/features/onboarding/store'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels } from '@/lib/api'
+import { getOpenAIBaseUrl } from '@/lib/api-base-url'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -75,16 +76,9 @@ export function ManualConnectionDialog(props: Props) {
     .filter((value) => !allowed || allowed.has(value))
     .map((value) => ({ label: value, value }))
   const modelAvailable = options.some((option) => option.value === model)
-  const configuredAddress =
-    typeof status?.server_address === 'string'
-      ? status.server_address.trim()
-      : ''
-  const origin = (configuredAddress || window.location.origin).replace(
-    /\/+$/,
-    ''
-  )
-  const rootUrl = origin.replace(/\/v1$/, '')
-  const baseUrl = client === 'claude' ? rootUrl : `${rootUrl}/v1`
+  const openAIBase = getOpenAIBaseUrl(status?.server_address)
+  const baseUrl =
+    client === 'claude' ? openAIBase.replace(/\/v1$/, '') : openAIBase
   const close = (open: boolean) => {
     if (!open) useConnectionTour.getState().connectionClosed()
     props.onOpenChange(open)

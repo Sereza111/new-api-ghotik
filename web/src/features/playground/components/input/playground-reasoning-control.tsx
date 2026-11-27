@@ -43,7 +43,7 @@ const REASONING_LABELS: Record<ReasoningEffort, string> = {
   medium: 'Medium',
   high: 'High',
   xhigh: 'XHigh',
-  max: 'Ultra',
+  max: 'Maximum',
 }
 
 type PlaygroundReasoningControlProps = {

@@ -376,7 +376,7 @@ describe('chat completion payload', () => {
     expect(payload.reasoning_effort).toBe('high')
   })
 
-  it('sends Ultra as the canonical max reasoning effort', () => {
+  it('sends the maximum API reasoning effort for legacy selections', () => {
     const payload = buildChatCompletionPayload(
       [createUserMessage('solve this exhaustively')],
       {

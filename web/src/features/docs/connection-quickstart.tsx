@@ -16,17 +16,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { GraduationCap, ArrowRight } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { useConnectionTour } from '@/features/onboarding/store'
 import { useAuthStore } from '@/stores/auth-store'
 
-export function ConnectionQuickstart() {
+const ConnectionPreview = lazy(() =>
+  import('@/features/onboarding/connection-preview').then((module) => ({
+    default: module.ConnectionPreview,
+  }))
+)
+
+export function ConnectionQuickstart(props: { baseUrl: string }) {
   const { t } = useTranslation()
-  const user = useAuthStore((state) => state.auth.user)
+  const navigate = useNavigate()
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const [preview, setPreview] = useState(false)
   const steps = [
     {
       title: t('Create API Key'),
@@ -73,12 +82,7 @@ export function ConnectionQuickstart() {
             )}
           </p>
         </div>
-        <Button
-          render={<Link to='/keys' />}
-          onClick={() => {
-            if (user) useConnectionTour.getState().showWelcome(user.id)
-          }}
-        >
+        <Button onClick={() => setPreview(true)}>
           <GraduationCap aria-hidden='true' />
           {t('Start interactive tutorial')}
           <ArrowRight aria-hidden='true' />
@@ -115,6 +119,26 @@ export function ConnectionQuickstart() {
           'You can replay the tutorial from the Connection tutorial button in the console header or from this page.'
         )}
       </p>
+      {preview && (
+        <Suspense fallback={null}>
+          <ConnectionPreview
+            baseUrl={props.baseUrl}
+            onClose={() => setPreview(false)}
+            onUseKeys={
+              userId
+                ? async () => {
+                    await navigate({ to: '/keys' })
+                    if (useAuthStore.getState().auth.user?.id === userId) {
+                      const tour = useConnectionTour.getState()
+                      tour.showWelcome(userId)
+                      tour.start()
+                    }
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

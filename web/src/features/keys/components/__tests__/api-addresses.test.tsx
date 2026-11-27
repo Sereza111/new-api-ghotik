@@ -118,12 +118,12 @@ it.each([
       server_address: 'https://gateway.example.com/proxy/',
     },
     label: 'Default API address',
-    url: 'https://gateway.example.com/proxy/',
+    url: 'https://gateway.example.com/proxy/v1',
   },
   {
     status: { api_info: [] },
     label: 'Current domain',
-    url: window.location.origin,
+    url: `${window.location.origin}/v1`,
   },
   {
     status: {
@@ -139,7 +139,7 @@ it.each([
       server_address: 'https://gateway.example.com',
     },
     label: 'Default API address',
-    url: 'https://gateway.example.com',
+    url: 'https://gateway.example.com/v1',
   },
 ])(
   'shows and copies the fallback $label when no configured addresses are available',
@@ -204,13 +204,15 @@ it('keeps long addresses readable within the scrollable panel and updates when c
     })
   })
   expect(
-    await within(dialog).findByText('https://new.example.com')
+    await within(dialog).findByText('https://new.example.com/v1')
   ).toBeVisible()
   expect(within(dialog).queryByText(url)).not.toBeInTheDocument()
   await user.click(
     within(dialog).getByRole('button', {
-      name: 'Copy API URL: https://new.example.com',
+      name: 'Copy API URL: https://new.example.com/v1',
     })
   )
-  expect(await navigator.clipboard.readText()).toBe('https://new.example.com')
+  expect(await navigator.clipboard.readText()).toBe(
+    'https://new.example.com/v1'
+  )
 })

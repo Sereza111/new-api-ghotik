@@ -11,8 +11,10 @@ import {
   PromptInputTextarea,
   type PromptInputMessage,
 } from '@/components/ai-elements/prompt-input'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { getSubmittableInputText } from '../../lib'
+import { getPlaygroundRequestLimitMiB } from '../../lib/streaming/request-body'
 import type {
   InputFileAttachment,
   ModelOption,
@@ -40,9 +42,6 @@ const CHAT_ATTACHMENT_ACCEPT = [
   '.json',
   '.docx',
 ].join(',')
-const MAX_ATTACHMENTS = 20
-const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
-const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
 type PromptAttachment = NonNullable<PromptInputMessage['files']>[number]
 
@@ -100,6 +99,13 @@ export function PlaygroundInput({
 }: PlaygroundInputProps) {
   const { t } = useTranslation()
   const [text, setText] = useState('')
+  const requestMiB = useSystemConfigStore(
+    (state) => state.config.maxRequestBodyMiB
+  )
+  // Base64 needs four wire bytes for three file bytes. The gateway checks
+  // the complete JSON request, including the rest of the conversation.
+  const attachmentBudget =
+    (getPlaygroundRequestLimitMiB(requestMiB) * 1024 * 1024 * 3) / 4
 
   const handleSubmit = async (message: PromptInputMessage) => {
     const submittableText = getSubmittableInputText(
@@ -109,14 +115,9 @@ export function PlaygroundInput({
 
     if (submittableText === null) return
     const attachments = message.files ?? []
-    const inputImages = [
-      ...new Set(
-        attachments
-          .filter(isImageAttachment)
-          .map((file) => file.url)
-          .filter((url): url is string => Boolean(url))
-      ),
-    ]
+    const inputImages = attachments
+      .filter(isImageAttachment)
+      .map((file) => file.url)
     const inputFiles = attachments
       .filter((file) => !isImageAttachment(file))
       .flatMap((file) => {
@@ -141,9 +142,7 @@ export function PlaygroundInput({
         accept={isImageMode ? REFERENCE_IMAGE_ACCEPT : CHAT_ATTACHMENT_ACCEPT}
         className='relative'
         groupClassName='playground-composer-surface rounded-3xl overflow-hidden transition-colors focus-within:border-primary/45 has-disabled:opacity-100'
-        maxFiles={MAX_ATTACHMENTS}
-        maxFileSize={MAX_ATTACHMENT_BYTES}
-        maxTotalFileSize={MAX_TOTAL_ATTACHMENT_BYTES}
+        maxTotalFileSize={attachmentBudget}
         multiple
         onError={(error) => toast.error(error.message)}
         onSubmit={handleSubmit}

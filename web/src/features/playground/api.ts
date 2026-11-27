@@ -21,6 +21,7 @@ import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { API_ENDPOINTS } from './constants'
+import { serializePlaygroundRequest } from './lib/streaming/request-body'
 import type {
   ChatCompletionRequest,
   ChatCompletionResponse,
@@ -55,10 +56,16 @@ async function sendGeneration<T>(
 ): Promise<T> {
   const refreshUsage = onPlaygroundRequestSettled()
   try {
-    const response = await api.post<T>(endpoint, payload, {
-      signal,
-      skipErrorHandler: true,
-    })
+    const response = await api.post<T>(
+      endpoint,
+      serializePlaygroundRequest(payload),
+      {
+        headers: { 'Content-Type': 'application/json' },
+        transformRequest: (body: string) => body,
+        signal,
+        skipErrorHandler: true,
+      }
+    )
     return response.data
   } finally {
     refreshUsage()

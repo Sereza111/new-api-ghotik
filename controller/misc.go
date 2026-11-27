@@ -57,6 +57,7 @@ func GetStatus(c *gin.Context) {
 
 	data := gin.H{
 		"version":                        common.Version,
+		"max_request_body_mb":            constant.MaxRequestBodyMB,
 		"start_time":                     common.StartTime,
 		"email_verification":             common.EmailVerificationEnabled,
 		"github_oauth":                   common.GitHubOAuthEnabled,

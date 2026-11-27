@@ -26,7 +26,14 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { Docs } from '../index'
 
+const navigate = vi.hoisted(() => vi.fn())
+
+vi.mock('@/hooks/use-status', () => ({
+  useStatus: () => ({ status: { server_address: 'https://api.example.test' } }),
+}))
+
 vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigate,
   Link: (props: PropsWithChildren<{ to: string } & ComponentProps<'a'>>) => (
     <a
       href={props.to}
@@ -69,23 +76,63 @@ describe('Codex platform guides', () => {
     expect(quickstart).not.toHaveTextContent('CC Switch')
   })
 
-  it('starts the connection tutorial from the written guide for the signed-in user', async () => {
-    useAuthStore
-      .getState()
-      .auth.setUser({ id: 908, username: 'reader', role: 1 })
+  it('previews manual setup before sign-in and lets readers jump between files', async () => {
     const user = userEvent.setup()
     render(<Docs />)
-    const start = screen.getByRole('link', {
+    const start = screen.getByRole('button', {
       name: 'Start interactive tutorial',
     })
-    expect(start).toHaveAttribute('href', '/keys')
     await user.click(start)
-    expect(useConnectionTour.getState()).toMatchObject({
-      userId: 908,
-      phase: 'welcome',
-    })
-    useAuthStore.getState().auth.setUser(null)
-    useConnectionTour.getState().initialize(null, undefined, 0)
+    const preview = within(
+      await screen.findByRole('dialog', { name: 'Manual connection to Codex' })
+    )
+    expect(preview.getByRole('button', { name: 'Back' })).toBeDisabled()
+    expect(preview.queryByRole('button', { name: 'Set up my key' })).toBeNull()
+    await user.click(preview.getByRole('button', { name: 'Create API Key' }))
+    await user.click(preview.getByRole('button', { name: 'Next' }))
+    await user.click(preview.getByRole('button', { name: 'macOS / Linux' }))
+    expect(preview.getByText('~/.codex/config.toml')).toBeVisible()
+    await user.click(preview.getByRole('button', { name: 'auth.json' }))
+    expect(preview.getByText('~/.codex/auth.json')).toBeVisible()
+    expect(preview.getByText(/"OPENAI_API_KEY"/)).toBeVisible()
+    await user.click(preview.getByRole('button', { name: 'Next' }))
+    expect(preview.getByText('OK')).toBeVisible()
+    await user.click(preview.getByRole('button', { name: 'Back' }))
+    expect(preview.getByText('~/.codex/auth.json')).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(start)
+    expect(
+      within(await screen.findByRole('dialog')).getByText('Step 1 of 5')
+    ).toBeVisible()
+  })
+
+  it('only starts real setup when the signed-in reader selects their own key', async () => {
+    const { auth } = useAuthStore.getState()
+    auth.setUser({ id: 908, username: 'reader', role: 1 })
+    try {
+      const user = userEvent.setup()
+      render(<Docs />)
+      await user.click(
+        screen.getByRole('button', { name: 'Start interactive tutorial' })
+      )
+      const preview = within(await screen.findByRole('dialog'))
+      await user.click(
+        preview.getByRole('button', { name: 'Skip to the test request' })
+      )
+      expect(useConnectionTour.getState().phase).toBe('idle')
+      expect(navigate).not.toHaveBeenCalled()
+      await user.click(preview.getByRole('button', { name: 'Set up my key' }))
+      expect(navigate).toHaveBeenCalledWith({ to: '/keys' })
+      expect(useConnectionTour.getState()).toMatchObject({
+        userId: 908,
+        phase: 'keys',
+      })
+    } finally {
+      auth.setUser(null)
+      useConnectionTour.getState().initialize(null, undefined, 0)
+      navigate.mockClear()
+    }
   })
 
   it('switches from Windows paths to the macOS and Linux setup', async () => {
@@ -96,7 +143,7 @@ describe('Codex platform guides', () => {
     expect(windowsTab).toHaveAttribute('aria-selected', 'true')
     expect(
       within(screen.getByRole('tabpanel', { name: 'Windows' })).getByText(
-        /windows_wsl_setup_acknowledged = true/
+        /model_provider = "vl_api"/
       )
     ).toBeInTheDocument()
 

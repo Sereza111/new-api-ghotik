@@ -620,47 +620,100 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .vl-silver-wordmark {
+  --metal-light: #667d89;
+  --metal-mid: #415764;
+  --metal-dark: #263c49;
+  --metal-glint: rgb(237 251 255 / 28%);
+  --metal-edge: #283944;
+  display: grid;
   color: var(--foreground);
   font-size: clamp(4.25rem, 12vw, 9.6rem);
   line-height: 1;
-  letter-spacing: -0.065em;
+  letter-spacing: -0.055em;
+  word-spacing: 0.09em;
   white-space: nowrap;
 }
 
+.dark .vl-silver-wordmark {
+  --metal-light: #f4f9fc;
+  --metal-mid: #b9ccd4;
+  --metal-dark: #92a5af;
+  --metal-glint: rgb(255 255 255 / 87%);
+  --metal-edge: #526b78;
+}
+
+.vl-silver-wordmark > span {
+  grid-area: 1 / 1;
+}
+
+.vl-wordmark-edge {
+  color: var(--metal-edge);
+  text-shadow:
+    0 0.012em 0 var(--metal-edge),
+    0.012em 0.028em 0.02em rgb(5 15 22 / 25%);
+  transform: translate(0.008em, 0.015em);
+  user-select: none;
+}
+
+.vl-wordmark-face {
+  position: relative;
+}
+
 @supports (background-clip: text) {
-  .vl-silver-wordmark {
-    background-image: linear-gradient(
-      108deg,
-      var(--foreground) 16%,
-      var(--primary) 33%,
-      var(--foreground) 45%,
-      color-mix(in oklab, var(--primary) 68%, var(--foreground)) 52%,
-      var(--foreground) 65%
-    );
-    background-size: 220% 100%;
-    background-position: 100% 50%;
+  .vl-wordmark-face {
+    background-image:
+      linear-gradient(
+        112deg,
+        transparent 43%,
+        var(--metal-glint) 50%,
+        transparent 57%
+      ),
+      linear-gradient(
+        165deg,
+        var(--metal-light) 8%,
+        var(--metal-mid) 42%,
+        var(--metal-dark) 55%,
+        var(--metal-mid) 72%,
+        var(--metal-light) 97%
+      );
+    background-size:
+      240% 100%,
+      100% 100%;
+    background-position:
+      100% 0,
+      0 0;
     background-clip: text;
     color: transparent;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .vl-silver-wordmark {
-      animation: vl-wordmark-sheen 3.2s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+    .vl-wordmark-face {
+      animation: vl-wordmark-sheen 8s ease-in-out infinite;
     }
   }
 }
 
 @keyframes vl-wordmark-sheen {
-  from {
-    background-position: 0% 50%;
+  0%,
+  12% {
+    background-position:
+      100% 0,
+      0 0;
   }
-  to {
-    background-position: 100% 50%;
+  62%,
+  100% {
+    background-position:
+      0% 0,
+      0 0;
   }
 }
 
 @media (forced-colors: active) {
-  .vl-silver-wordmark {
+  .vl-wordmark-edge {
+    display: none;
+  }
+  .vl-wordmark-face {
+    animation: none;
     background: none;
     color: CanvasText;
   }

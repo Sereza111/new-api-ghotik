@@ -39,6 +39,7 @@ import {
 import { useApiInfo } from '@/features/dashboard/hooks/use-status-data'
 import { useConnectionTour } from '@/features/onboarding/store'
 import { useStatus } from '@/hooks/use-status'
+import { getOpenAIBaseUrl } from '@/lib/api-base-url'
 
 import { useApiKeys } from './api-keys-provider'
 
@@ -53,10 +54,16 @@ export function ApiKeysPrimaryButtons() {
       status.server_address.trim()) ||
     ''
   const addresses = items.length
-    ? items
+    ? items.map((item) => ({
+        ...item,
+        // Administrators can also publish complete provider-specific endpoints.
+        url: /^https?:\/\/[^/?#]+\/?$/i.test(item.url)
+          ? getOpenAIBaseUrl(item.url)
+          : item.url,
+      }))
     : [
         {
-          url: serverAddress || window.location.origin,
+          url: getOpenAIBaseUrl(serverAddress),
           route: serverAddress ? t('Default API address') : t('Current domain'),
           description: '',
         },

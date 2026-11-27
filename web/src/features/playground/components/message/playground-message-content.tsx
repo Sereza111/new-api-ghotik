@@ -150,13 +150,15 @@ export function PlaygroundMessageContent({
           <>
             {hasInputImages && (
               <div className='mb-3 grid w-full max-w-md grid-cols-3 gap-2 sm:grid-cols-4'>
-                {inputImages.map((image) => (
+                {inputImages.map((image, index) => (
                   <img
                     alt={t('Image')}
                     className='border-border/70 bg-muted/20 aspect-square size-full rounded-xl border object-cover'
                     decoding='async'
                     height={320}
-                    key={image}
+                    // A sent turn's media positions are immutable; duplicate images are valid.
+                    // oxlint-disable-next-line react/no-array-index-key
+                    key={`${message.key}-image-${index}`}
                     loading='lazy'
                     src={image}
                     width={320}

@@ -46,7 +46,10 @@ export function Hero(props: HeroProps) {
       <div className='mx-auto grid max-w-6xl items-center gap-8 lg:grid-cols-[0.96fr_1.04fr] lg:gap-16'>
         <div className='relative z-10'>
           <h1 className='vl-silver-wordmark w-fit font-serif font-semibold'>
-            VL API
+            <span aria-hidden='true' className='vl-wordmark-edge'>
+              VL API
+            </span>
+            <span className='vl-wordmark-face'>VL API</span>
           </h1>
           <p
             className='landing-animate-fade-up text-muted-foreground mt-7 max-w-lg text-base leading-7 opacity-0 md:text-lg'

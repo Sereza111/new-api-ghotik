@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+export const CODEX_TEST_COMMAND = 'codex "Reply with OK"'
+export const CODEX_EXAMPLE_MODEL = 'gpt-6.2-sol'
 export type CodexPlatform = 'windows' | 'unix'
 
 export type SetupFile = {
@@ -41,9 +43,6 @@ export function getCodexSetup(
   const authPath = isWindows
     ? '%USERPROFILE%\\.codex\\auth.json'
     : '~/.codex/auth.json'
-  const windowsConfig = isWindows
-    ? '\nwindows_wsl_setup_acknowledged = true'
-    : ''
 
   return {
     configPath,
@@ -51,21 +50,14 @@ export function getCodexSetup(
     files: [
       {
         filename: configPath,
-        snippet: `model_provider = "OpenAI"
-model = ${JSON.stringify(model || 'gpt-5.6-sol')}
-review_model = ${JSON.stringify(model || 'gpt-5.5')}
-model_reasoning_effort = "xhigh"
-disable_response_storage = true
-network_access = "enabled"${windowsConfig}
+        snippet: `model_provider = "vl_api"
+model = ${JSON.stringify(model || CODEX_EXAMPLE_MODEL)}
 
-[model_providers.OpenAI]
-name = "OpenAI"
+[model_providers.vl_api]
+name = "VL API"
 base_url = ${JSON.stringify(baseUrl)}
 wire_api = "responses"
-requires_openai_auth = true
-
-[features]
-goals = true`,
+requires_openai_auth = true`,
       },
       {
         filename: authPath,
