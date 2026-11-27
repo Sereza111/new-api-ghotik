@@ -70,6 +70,37 @@ const reasoningCases = [
 ]
 
 describe('chat completion reasoning', () => {
+  test('keeps distinct public citations on the completed message', () => {
+    const url = 'https://docs.example.org/guide'
+    const citation = {
+      type: 'url_citation',
+      url_citation: { url, title: 'Guide' },
+    }
+    const annotations = [
+      citation,
+      citation,
+      { type: 'url_citation', url_citation: { url: 'javascript:void(0)' } },
+      { type: 'file_citation', file_id: 'file-1' },
+    ]
+    const completed = applyChatCompletionResponse(
+      createLoadingAssistantMessage(0),
+      {
+        id: 'reply',
+        object: 'chat.completion',
+        created: 0,
+        model: 'test-model',
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            message: { role: 'assistant', content: 'Answer', annotations },
+          },
+        ],
+      }
+    )
+    expect(completed?.sources).toEqual([{ href: url, title: 'Guide' }])
+  })
+
   test.each(reasoningCases)('streaming: $name', ({ fields, expected }) => {
     const updates = parseStreamMessageUpdates(
       JSON.stringify({

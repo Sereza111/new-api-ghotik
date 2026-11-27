@@ -91,6 +91,68 @@ func TestOaiResponsesToChatStreamHandlerConvertsSSEOrderAndUsage(t *testing.T) {
 	)
 }
 
+func TestResponsesChatCountsExecutedSearches(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+	const search = `{"type":"web_search_call","id":"ws_1","status":"completed"}`
+	const secondSearch = `{"type":"web_search_call","id":"ws_2","status":"completed"}`
+	const message = `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Result"}]}`
+	for _, tc := range []struct {
+		name   string
+		output string
+		item   string
+		vendor *int
+		want   int
+	}{
+		{"unused", message, "", nil, 0},
+		{"terminal only", search + "," + message, "", nil, 1},
+		{"terminal with repeated and additional call", search + "," + secondSearch + "," + message, search, nil, 2},
+		{"vendor zero overrides items", search + "," + message, search, new(0), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := `{"object":"response","status":"completed","model":"gpt-test","tools":[{"type":"web_search"}],"output":[` + tc.output + `],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}`
+			for _, transport := range []struct {
+				name    string
+				handler func(*gin.Context, *relaycommon.RelayInfo, *http.Response) (*dto.Usage, *types.NewAPIError)
+			}{
+				{"json", OaiResponsesToChatHandler},
+				{"buffered", OaiResponsesToChatBufferedStreamHandler},
+				{"stream", OaiResponsesToChatStreamHandler},
+			} {
+				t.Run(transport.name, func(t *testing.T) {
+					body := response
+					if transport.name != "json" {
+						body = "data: " + `{"type":"response.completed","response":` + response + "}\n\n"
+						if tc.item != "" {
+							event := "data: " + `{"type":"response.output_item.done","output_index":0,"item":` + tc.item + "}\n\n"
+							body = event + event + body
+						}
+					}
+					c, _, resp, info := newResponsesChatTestContext(t, body, transport.name == "stream")
+					info.WebSearchBillingKey = dto.BuildInToolWebSearch
+					if tc.vendor != nil {
+						info.VendorToolUsage = func([]byte) map[string]int {
+							return map[string]int{dto.BuildInToolWebSearch: *tc.vendor}
+						}
+					}
+					usage, apiErr := transport.handler(c, info, resp)
+					require.Nil(t, apiErr)
+					require.NotNil(t, usage)
+					assert.Equal(t, 5, usage.TotalTokens)
+					count := 0
+					if info.ResponsesUsageInfo != nil {
+						if tool := info.ResponsesUsageInfo.BuiltInTools[dto.BuildInToolWebSearch]; tool != nil {
+							count = tool.CallCount
+						}
+					}
+					assert.Equal(t, tc.want, count)
+				})
+			}
+		})
+	}
+}
+
 func TestOaiResponsesToChatStreamHandlerConvertsClaudeSSETerminalsAndUsage(t *testing.T) {
 	oldMode := gin.Mode()
 	gin.SetMode(gin.TestMode)

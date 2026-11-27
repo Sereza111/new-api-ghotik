@@ -82,6 +82,76 @@ func TestPlaygroundHostedSearch(t *testing.T) {
 	}
 }
 
+func TestPlaygroundGPT62HostedSearchRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		channel     int
+		model       string
+		path        string
+		passthrough bool
+		toolChoice  any
+		wantSearch  bool
+	}{
+		{"Sol via OpenAI", constant.ChannelTypeOpenAI, "gpt-6.2-sol", "/pg/chat/completions", false, nil, true},
+		{"Astra via Sub2API", constant.ChannelTypeSub2API, "gpt-6.2-astra", "/pg/chat/completions", false, nil, true},
+		{"explicit choice", constant.ChannelTypeOpenAI, "gpt-6.2-sol", "/pg/chat/completions", false, "none", false},
+		{"public API", constant.ChannelTypeOpenAI, "gpt-6.2-sol", "/v1/chat/completions", false, nil, false},
+		{"passthrough", constant.ChannelTypeOpenAI, "gpt-6.2-sol", "/pg/chat/completions", true, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := &dto.GeneralOpenAIRequest{Model: tc.model, ReasoningEffort: "high", ToolChoice: tc.toolChoice,
+				Messages: []dto.Message{{Role: "user", Content: "Find the public documentation."}}}
+			body, err := common.Marshal(request)
+			require.NoError(t, err)
+
+			type outboundRequest struct {
+				path string
+				body []byte
+			}
+			outbound := make(chan outboundRequest, 1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				outbound <- outboundRequest{r.URL.Path, body}
+				// Stop before settlement. This fixture tests the actual outgoing HTTP request.
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":{"message":"fixture complete","type":"invalid_request_error"}}`)
+			}))
+			defer upstream.Close()
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(string(body)))
+			c.Request.Header.Set("Content-Type", "application/json")
+			common.SetContextKey(c, constant.ContextKeyOriginalModel, tc.model)
+			common.SetContextKey(c, constant.ContextKeyChannelType, tc.channel)
+			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, upstream.URL)
+			common.SetContextKey(c, constant.ContextKeyChannelKey, "test-key")
+			common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{PassThroughBodyEnabled: tc.passthrough, SystemPrompt: "Channel instructions."})
+			info := relaycommon.GenRelayInfoOpenAI(c, request)
+			require.NotNil(t, TextHelper(c, info))
+			require.Len(t, outbound, 1)
+			got := <-outbound
+			if !tc.wantSearch {
+				assert.Equal(t, "/v1/chat/completions", got.path)
+				assert.NotContains(t, string(got.body), "web_search")
+				return
+			}
+
+			assert.Equal(t, "/v1/responses", got.path)
+			var req dto.OpenAIResponsesRequest
+			require.NoError(t, common.Unmarshal(got.body, &req))
+			assert.Equal(t, tc.model, req.Model)
+			assert.JSONEq(t, `[{"type":"web_search"}]`, string(req.Tools))
+			assert.True(t, len(req.ToolChoice) == 0 || string(req.ToolChoice) == `"auto"`)
+			assert.Contains(t, string(req.Instructions), "Channel instructions.")
+			assert.Contains(t, string(req.Instructions), "Cite the pages you actually consulted.")
+			require.NotNil(t, req.Reasoning)
+			assert.Equal(t, "high", req.Reasoning.Effort)
+			assert.Nil(t, request.WebSearchOptions, "the original request is retained for retries")
+		})
+	}
+}
+
 func TestPlaygroundSub2APIClaudeNativeEffort(t *testing.T) {
 	for _, effort := range []string{"none", "low", "high", "max"} {
 		t.Run(effort, func(t *testing.T) {

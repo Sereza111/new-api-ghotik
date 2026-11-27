@@ -43,6 +43,7 @@ interface StreamEventSource {
 }
 
 interface StreamRequestCallbacks {
+  onAnnotations?: (annotations: unknown[]) => void
   onUpdate: (type: 'reasoning' | 'content', chunk: string) => void
   onComplete: () => void
   onError: (error: string, errorCode?: string) => void
@@ -155,6 +156,10 @@ export function createStreamRequestController(
         for (const update of updates) {
           callbacks.onUpdate(update.type, update.chunk)
         }
+        const annotations = response.choices?.[0]?.delta?.annotations
+        if (Array.isArray(annotations) && annotations.length) {
+          callbacks.onAnnotations?.(annotations)
+        }
         if (response.choices?.[0]?.finish_reason) {
           // The relay may still be forwarding the usage chunk used for billing.
           // Wait for DONE or EOF instead of cancelling its upstream request.
@@ -242,10 +247,12 @@ export function useStreamRequest() {
       payload: ChatCompletionRequest,
       onUpdate: (type: 'reasoning' | 'content', chunk: string) => void,
       onComplete: () => void,
-      onError: (error: string, errorCode?: string) => void
+      onError: (error: string, errorCode?: string) => void,
+      onAnnotations?: StreamRequestCallbacks['onAnnotations']
     ) =>
       controllerRef.current?.send(payload, {
         onUpdate,
+        onAnnotations,
         onComplete,
         onError,
       }),

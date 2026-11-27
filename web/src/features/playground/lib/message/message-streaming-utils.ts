@@ -18,12 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { t } from 'i18next'
 
+import { isHttpUrl } from '@/lib/content-format'
+
 import { ERROR_MESSAGES, MESSAGE_ROLES, MESSAGE_STATUS } from '../../constants'
 import type {
   ChatCompletionResponse,
   GeneratedImage,
   ImageGenerationResponse,
   Message,
+  MessageSource,
 } from '../../types'
 import { parseThinkTags } from './message-reasoning-utils'
 import {
@@ -183,6 +186,24 @@ export function isPendingAssistantMessage(message?: Message): boolean {
 
 type ChatCompletionChoice = ChatCompletionResponse['choices'][number]
 
+export function collectCitationSources(
+  annotations: unknown,
+  existing: MessageSource[] = []
+): MessageSource[] {
+  if (!Array.isArray(annotations)) return existing
+  const sources = new Map(existing.map((source) => [source.href, source]))
+  for (const annotation of annotations) {
+    if (annotation?.type !== 'url_citation') continue
+    const citation = annotation.url_citation
+    const href = typeof citation?.url === 'string' ? citation.url.trim() : ''
+    if (!isHttpUrl(href) || sources.has(href)) continue
+    const title =
+      typeof citation.title === 'string' ? citation.title.trim() : ''
+    sources.set(href, { href, title: title || new URL(href).hostname })
+  }
+  return [...sources.values()]
+}
+
 export function hasChatCompletionChoice(
   response: ChatCompletionResponse
 ): boolean {
@@ -193,11 +214,13 @@ export function applyChatCompletionChoice(
   message: Message,
   choice: ChatCompletionChoice
 ): Message {
+  const sources = collectCitationSources(choice.message?.annotations)
   return completeAssistantTiming({
     ...finalizeMessage(
       updateCurrentVersionContent(message, choice.message?.content || ''),
       choice.message?.reasoning_content ?? choice.message?.reasoning
     ),
+    sources: sources.length ? sources : undefined,
     status: MESSAGE_STATUS.COMPLETE,
   })
 }

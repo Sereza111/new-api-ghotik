@@ -20,6 +20,7 @@ type ResponsesUsageAccumulator struct {
 	usage          *dto.Usage
 	outputText     strings.Builder
 	imageCounter   relaycommon.ImageGenerationCallCounter
+	searches       relaycommon.ResponsesWebSearchUsage
 	imageCommitted bool
 	started        bool
 	finished       bool
@@ -40,6 +41,7 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 	}
 	a.started = true
 	ObserveResponsesOutcome(a.info, event)
+	a.searches.ObserveEvent(a.info, event, raw)
 	switch event.Type {
 	case "response.completed", "response.done", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
 		if event.Response != nil {
@@ -49,9 +51,6 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 				a.outputText.WriteString(relayconvert.ExtractOutputTextFromResponses(event.Response))
 			}
 		}
-		// Vendor counts are cumulative on the terminal event and replace the
-		// web_search_call items counted from output_item.done.
-		a.info.ApplyVendorToolUsage(raw)
 		if a.imageCommitted {
 			return
 		}
@@ -75,7 +74,7 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 			return
 		}
 		switch event.Item.Type {
-		case dto.BuildInCallWebSearchCall, dto.BuildInCallFileSearchCall, dto.BuildInCallFunctionCall:
+		case dto.BuildInCallFileSearchCall, dto.BuildInCallFunctionCall:
 			a.info.CountBillableToolCall(event.Item.Type, event.Item.Name)
 		case dto.ResponsesOutputTypeImageGenerationCall:
 			if !a.imageCommitted {
@@ -90,6 +89,7 @@ func (a *ResponsesUsageAccumulator) Finish() *dto.Usage {
 		return a.usage
 	}
 	a.finished = true
+	a.searches.Commit(a.info)
 	// A final image item can already have reached the client before the stream
 	// disconnects, so completed tool usage is retained even without a terminal.
 	if !a.imageCommitted {

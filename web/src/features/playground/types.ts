@@ -39,6 +39,8 @@ export interface MessageVersion {
   content: string
 }
 
+export type MessageSource = { href: string; title: string }
+
 export interface Message {
   key: string
   from: MessageRole
@@ -47,7 +49,7 @@ export interface Message {
   startedAt?: number
   completedAt?: number
   durationMs?: number
-  sources?: { href: string; title: string }[]
+  sources?: MessageSource[]
   reasoning?: {
     content: string
     duration: number
@@ -124,6 +126,7 @@ export interface ChatCompletionChunk {
     index: number
     delta: {
       role?: MessageRole
+      annotations?: unknown
       content?: string
       reasoning_content?: string | null
       reasoning?: string | null
@@ -141,6 +144,7 @@ export interface ChatCompletionResponse {
     index: number
     message: {
       role: MessageRole
+      annotations?: unknown
       content: string
       reasoning_content?: string | null
       reasoning?: string | null

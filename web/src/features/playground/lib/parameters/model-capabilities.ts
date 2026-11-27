@@ -77,8 +77,10 @@ export function getReasoningEffortOptions(model: string): ReasoningEffort[] {
     return ['none', 'low', 'medium', 'high', 'xhigh']
   }
   if (
-    /^gpt-6(?:\.1)?-(?:astra|sol)/.test(name) &&
-    !name.startsWith('gpt-6-sol')
+    name === 'gpt-6.2-sol' ||
+    name === 'gpt-6.2-astra' ||
+    name.startsWith('gpt-6-astra') ||
+    /^gpt-6\.1-(?:astra|sol)/.test(name)
   ) {
     return ['low', 'medium', 'high', 'xhigh', 'max']
   }

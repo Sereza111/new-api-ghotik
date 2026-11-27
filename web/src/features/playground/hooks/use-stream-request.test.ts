@@ -107,13 +107,19 @@ describe('latest-wins stream request coordination', () => {
   test('finishes a terminal choice on EOF without cancelling the later usage chunk', async () => {
     const source = new FakeStreamSource()
     const onUpdate = vi.fn()
+    const onAnnotations = vi.fn()
     const onComplete = vi.fn()
     const controller = createStreamRequestController({
       getHeaders: async () => ({}),
       createSource: () => source,
       setStreaming: () => undefined,
     })
-    await controller.send(payload, { ...noopCallbacks, onUpdate, onComplete })
+    await controller.send(payload, {
+      ...noopCallbacks,
+      onUpdate,
+      onComplete,
+      onAnnotations,
+    })
     source.emit(
       'message',
       JSON.stringify({
@@ -125,6 +131,17 @@ describe('latest-wins stream request coordination', () => {
     expect(onUpdate).toHaveBeenCalledWith('content', 'final answer')
     expect(source.closed).toBe(false)
     expect(onComplete).not.toHaveBeenCalled()
+    const citations = [
+      {
+        type: 'url_citation',
+        url_citation: { url: 'https://example.org/guide' },
+      },
+    ]
+    source.emit(
+      'message',
+      JSON.stringify({ choices: [{ delta: { annotations: citations } }] })
+    )
+    expect(onAnnotations).toHaveBeenCalledWith(citations)
     source.emit(
       'message',
       JSON.stringify({ choices: [], usage: { total_tokens: 20 } })

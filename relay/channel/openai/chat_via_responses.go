@@ -48,7 +48,7 @@ func finishResellerResponsesFailure(c *gin.Context, usage *dto.Usage, apiErr *ty
 	return usage, nil
 }
 
-func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
+func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (settledUsage *dto.Usage, apiErr *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("invalid response"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
 	}
@@ -64,6 +64,13 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	if err := common.Unmarshal(body, &responsesResp); err != nil {
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
+	defer func() {
+		if settledUsage != nil {
+			var searches relaycommon.ResponsesWebSearchUsage
+			searches.ObserveResponse(info, &responsesResp, body)
+			searches.Commit(info)
+		}
+	}()
 	resellerUsage := resellerResponsesUsageForSettlement(info, responsesResp.Usage, body)
 	isIncomplete := strings.EqualFold(strings.Trim(string(responsesResp.Status), "\" \t\r\n"), "incomplete")
 	if resellerUsage != nil && responsesResp.Object == "response" && !isIncomplete && relaycommon.IsNonBillableResponsesStatus(responsesResp.Status) {
@@ -96,7 +103,7 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	return usage, nil
 }
 
-func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
+func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (settledUsage *dto.Usage, apiErr *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("invalid response"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
 	}
@@ -105,6 +112,12 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 	info.StreamStatus = relaycommon.NewStreamStatus()
 	info.StreamStatus.RequireTerminal()
 	accumulator := relayconvert.NewResponsesBufferedAccumulator()
+	var searches relaycommon.ResponsesWebSearchUsage
+	defer func() {
+		if settledUsage != nil {
+			searches.Commit(info)
+		}
+	}()
 	var finalResponse *dto.OpenAIResponsesResponse
 	var streamErr *types.NewAPIError
 	var resellerUsage *dto.Usage
@@ -131,6 +144,7 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			break
 		}
+		searches.ObserveEvent(info, &streamResp, common.StringToByteSlice(data))
 		if resellerUsage == nil {
 			resellerUsage = resellerResponsesUsageForSettlement(info, nil, nil)
 		}
@@ -226,7 +240,7 @@ func convertResponsesResponseForClient(c *gin.Context, info *relaycommon.RelayIn
 	return result.Value, usage, nil
 }
 
-func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
+func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (settledUsage *dto.Usage, apiErr *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("invalid response"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
 	}
@@ -244,6 +258,12 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 	}
 	streamErr := (*types.NewAPIError)(nil)
+	var searches relaycommon.ResponsesWebSearchUsage
+	defer func() {
+		if settledUsage != nil {
+			searches.Commit(info)
+		}
+	}()
 	var resellerUsage *dto.Usage
 	resellerTerminalForwarded := false
 	// upstreamFailed records a response.failed / response.error event and
@@ -337,6 +357,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			sr.Error(err)
 			return
 		}
+		searches.ObserveEvent(info, &streamResp, common.StringToByteSlice(data))
 		switch streamResp.Type {
 		case "response.completed", "response.done", "response.failed", "response.error", "response.incomplete", "response.cancelled", "response.canceled":
 			var reported *dto.Usage

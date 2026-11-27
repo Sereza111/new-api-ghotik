@@ -33,6 +33,7 @@ import {
   applyImageGenerationResponse,
   buildImageGenerationPayload,
   completeAssistantMessage,
+  collectCitationSources,
   hasChatCompletionChoice,
   isAssistantMessageFinal,
   isAssistantMessagePending,
@@ -262,13 +263,23 @@ export function useChatHandler({
         payload,
         (type, chunk) => handleStreamUpdate(generation, type, chunk),
         () => handleStreamComplete(generation),
-        (error, errorCode) => handleStreamError(generation, error, errorCode)
+        (error, errorCode) => handleStreamError(generation, error, errorCode),
+        (annotations) => {
+          onMessageUpdate((prev) => {
+            if (generation !== requestGenerationRef.current) return prev
+            return updateLastAssistantMessage(prev, (message) => ({
+              ...message,
+              sources: collectCitationSources(annotations, message.sources),
+            }))
+          })
+        }
       )
     },
     [
       config,
       parameterEnabled,
       sendStreamRequest,
+      onMessageUpdate,
       discardPendingStreamUpdates,
       handleStreamUpdate,
       handleStreamComplete,

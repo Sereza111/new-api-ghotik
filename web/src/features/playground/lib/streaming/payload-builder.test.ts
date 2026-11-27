@@ -153,6 +153,31 @@ describe('image generation payload', () => {
 })
 
 describe('chat completion payload', () => {
+  it.each(['gpt-6.2-sol', 'gpt-6.2-astra'])(
+    'sends the selected reasoning effort for %s, including in existing chats',
+    (model) => {
+      const messages = [createUserMessage('Compare these approaches')]
+      const config = { ...DEFAULT_CONFIG, model, group: 'GPT' }
+      const parameters = { ...DEFAULT_PARAMETER_ENABLED, temperature: true }
+      const defaultPayload = buildChatCompletionPayload(
+        messages,
+        config,
+        parameters
+      )
+      expect(defaultPayload.reasoning_effort).toBe('low')
+      expect(defaultPayload).not.toHaveProperty('temperature')
+
+      for (const effort of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+        const payload = buildChatCompletionPayload(
+          messages,
+          { ...config, reasoning_effort: effort },
+          parameters
+        )
+        expect(payload.reasoning_effort).toBe(effort)
+      }
+    }
+  )
+
   it('sends explicit disabled reasoning for Claude instead of inheriting provider defaults', () => {
     expect(
       buildChatCompletionPayload(

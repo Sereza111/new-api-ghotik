@@ -109,6 +109,85 @@ func (info *RelayInfo) ApplyVendorToolUsage(raw []byte) {
 	}
 }
 
+// ResponsesWebSearchUsage collects completed hosted searches for one upstream
+// attempt. The same item may arrive both as a stream event and in final output.
+type ResponsesWebSearchUsage struct {
+	ids       map[string]bool
+	indexes   map[int]string
+	count     int
+	anonymous int
+	vendor    map[string]int
+}
+
+func (u *ResponsesWebSearchUsage) observe(item *dto.ResponsesOutput, index *int, terminal bool) {
+	if item == nil || item.Type != dto.BuildInCallWebSearchCall || (item.Status != "" && item.Status != "completed") {
+		return
+	}
+	if u.ids == nil {
+		u.ids = make(map[string]bool)
+		u.indexes = make(map[int]string)
+	}
+	duplicate := item.ID != "" && u.ids[item.ID]
+	if index != nil && *index >= 0 {
+		if previous, ok := u.indexes[*index]; ok && (previous == "" || item.ID == "" || previous == item.ID) {
+			duplicate = true
+		}
+		u.indexes[*index] = item.ID
+	} else if item.ID == "" {
+		u.anonymous++
+	}
+	if item.ID != "" {
+		u.ids[item.ID] = true
+	}
+	if duplicate {
+		return
+	}
+	if terminal && u.anonymous > 0 {
+		// Older streams can omit both the ID and the position on item.done.
+		u.anonymous--
+		return
+	}
+	u.count++
+}
+
+func (u *ResponsesWebSearchUsage) ObserveResponse(info *RelayInfo, response *dto.OpenAIResponsesResponse, raw []byte) {
+	if response != nil {
+		for i := range response.Output {
+			u.observe(&response.Output[i], &i, true)
+		}
+	}
+	if info.VendorToolUsage != nil && len(raw) > 0 {
+		for name, count := range info.VendorToolUsage(raw) {
+			if u.vendor == nil {
+				u.vendor = make(map[string]int)
+			}
+			u.vendor[name] = count
+		}
+	}
+}
+
+func (u *ResponsesWebSearchUsage) ObserveEvent(info *RelayInfo, event *dto.ResponsesStreamResponse, raw []byte) {
+	switch event.Type {
+	case dto.ResponsesOutputTypeItemDone:
+		u.observe(event.Item, event.OutputIndex, false)
+	case "response.completed", "response.done", "response.failed", "response.error", "response.incomplete", "response.cancelled", "response.canceled":
+		u.ObserveResponse(info, event.Response, raw)
+	}
+}
+
+// Commit is called only when the attempt will go to settlement. The upstream's
+// explicit counts take precedence, including an explicitly reported zero.
+func (u *ResponsesWebSearchUsage) Commit(info *RelayInfo) {
+	if u.count > 0 {
+		info.ensureBuiltInTools()
+		key := cmp.Or(info.WebSearchBillingKey, resolveWebSearchToolName(info.BuiltInTools))
+		info.SetBillableToolCount(key, u.count)
+	}
+	for name, count := range u.vendor {
+		info.SetBillableToolCount(name, count)
+	}
+}
+
 // RecordRequestInferredToolCall bills one call of key that the request itself
 // proves: a forced hosted search on an upstream whose response reports no
 // search usage. The record belongs to the current channel attempt;

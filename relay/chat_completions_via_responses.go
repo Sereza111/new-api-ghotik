@@ -143,6 +143,9 @@ func relayResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, adaptor 
 			return nil, newAPIErrorFromParamOverride(err)
 		}
 	}
+	if hardCapErr := validateResellerOutboundHardCap(c, info, jsonData); hardCapErr != nil {
+		return nil, hardCapErr
+	}
 
 	body, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
 	if err != nil {
