@@ -396,17 +396,27 @@ export function RatioSettingsCard({
         const visibilityChanged =
           normalized.ExposeRatioEnabled !==
           modelNormalizedDefaults.current.ExposeRatioEnabled
-        if (!changes.length && !visibilityChanged) {
+        const referencePriceChanged =
+          normalized.ModelReferencePrice !==
+          modelNormalizedDefaults.current.ModelReferencePrice
+        if (!changes.length && !visibilityChanged && !referencePriceChanged) {
           toast.info(t('No model price changes to save'))
           return
         }
-        await savePricing.mutateAsync(changes)
+        if (referencePriceChanged) {
+          await updateOption.mutateAsync({
+            key: 'ModelReferencePrice',
+            value: normalized.ModelReferencePrice,
+          })
+        }
         if (visibilityChanged) {
           await updateOption.mutateAsync({
             key: 'ExposeRatioEnabled',
             value: normalized.ExposeRatioEnabled,
           })
         }
+        // A rejected option write must not leave new billing rates applied.
+        if (changes.length) await savePricing.mutateAsync(changes)
         const refreshed = await pricingQuery.refetch()
         setPricingBaseline(refreshed.data ?? null)
         modelNormalizedDefaults.current = normalized
