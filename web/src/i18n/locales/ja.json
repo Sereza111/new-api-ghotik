@@ -3967,6 +3967,7 @@
     "Metadata sync disabled": "メタデータ同期は禁止されています",
     "Metadata sync failed": "メタデータの同期に失敗しました",
     "Method": "メソッド",
+    "Metrics unavailable": "メトリクスを取得できません",
     "Migration notes": "移行に関する注意事項",
     "Million tokens": "百万トークン",
     "min downtime": "分のダウンタイム",

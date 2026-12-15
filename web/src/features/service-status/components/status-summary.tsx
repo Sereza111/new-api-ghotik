@@ -26,6 +26,8 @@ import {
   formatUptimePct,
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 type StatusSummaryProps = {
@@ -41,9 +43,12 @@ type StatusSummaryProps = {
 }
 
 export function StatusSummary(props: StatusSummaryProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const measured = formatNumber(props.metricModelCount, locale)
+  const configured = formatNumber(props.catalogModelCount, locale)
   return (
-    <section className='grid overflow-hidden rounded-md border sm:grid-cols-2 lg:grid-cols-5'>
+    <section className='vl-status-summary grid grid-cols-2 overflow-hidden rounded-md border lg:grid-cols-5'>
       <SummaryMetric
         icon={Server}
         label={t('API gateway')}
@@ -53,10 +58,7 @@ export function StatusSummary(props: StatusSummaryProps) {
       <SummaryMetric
         icon={HeartPulse}
         label={t('Models with metrics')}
-        value={t('{{count}} of {{total}} models', {
-          count: props.metricModelCount,
-          total: props.catalogModelCount,
-        })}
+        value={`${measured} / ${configured}`}
         loading={props.catalogLoading || props.metricsLoading}
       />
       <SummaryMetric
@@ -91,7 +93,7 @@ function SummaryMetric(props: {
 }) {
   const Icon = props.icon
   return (
-    <div className='flex min-h-24 flex-col justify-between gap-4 border-b p-4 last:border-b-0 sm:border-r lg:border-b-0'>
+    <div className='flex min-h-20 flex-col justify-between gap-2 p-3 sm:p-4 lg:min-h-24'>
       <div className='text-muted-foreground flex items-center gap-2 text-xs'>
         <Icon className='size-4' aria-hidden='true' />
         <span>{props.label}</span>

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpRight, Check, Crown, LockKeyhole } from 'lucide-react'
+import { ArrowUpRight, Check, LockKeyhole } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -142,13 +142,13 @@ export function ReferralMembership(props: { overview: ReferralOverview }) {
             </CardHeader>
             <CardContent className='referral-member-layer relative flex flex-1 items-center justify-between gap-5 py-3 sm:py-5'>
               <div className='min-w-0'>
-                <p className='mb-1 text-xs opacity-75'>
+                <p className='referral-member-label mb-1 text-xs'>
                   {t('Your current level')}
                 </p>
                 <h2 className='referral-member-title font-serif font-semibold tracking-tight break-words'>
                   {levelName}
                 </h2>
-                <p className='mt-4 text-[10px] tracking-wider uppercase opacity-70'>
+                <p className='referral-member-label mt-4 text-[10px] tracking-wider uppercase'>
                   {t('Member number')}
                 </p>
                 <p className='referral-member-number mt-1 font-mono font-semibold tabular-nums'>
@@ -158,13 +158,18 @@ export function ReferralMembership(props: { overview: ReferralOverview }) {
                 </p>
               </div>
               <div className='referral-member-emblem' aria-hidden='true'>
-                <Crown className='referral-seal-crown' strokeWidth={1.5} />
-                <span className='referral-seal-monogram font-serif'>VL</span>
+                <img
+                  src='/service-mark.svg'
+                  alt=''
+                  width={64}
+                  height={64}
+                  className='referral-seal-mark'
+                />
               </div>
             </CardContent>
             <CardFooter className='referral-member-footer referral-member-layer relative flex-wrap justify-between gap-4'>
               <div className='min-w-0'>
-                <p className='mb-1 text-[10px] tracking-wider uppercase opacity-70'>
+                <p className='referral-member-label mb-1 text-[10px] tracking-wider uppercase'>
                   {t('Referral code')}
                 </p>
                 <p className='font-mono text-sm tracking-[0.1em] wrap-anywhere'>
@@ -172,7 +177,7 @@ export function ReferralMembership(props: { overview: ReferralOverview }) {
                 </p>
               </div>
               <div className='text-right'>
-                <p className='mb-1 text-[10px] tracking-wider uppercase opacity-70'>
+                <p className='referral-member-label mb-1 text-[10px] tracking-wider uppercase'>
                   {t('Qualified')}
                 </p>
                 <p className='text-lg font-medium tabular-nums'>

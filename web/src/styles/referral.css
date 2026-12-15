@@ -49,66 +49,77 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .referral-member-stage {
-  --referral-card-glare-x: 68%;
-  --referral-card-glare-y: 22%;
+  --referral-card-glare-x: 76%;
+  --referral-card-glare-y: 13%;
   min-width: 0;
-  padding: 4px 5px 10px 1px;
-  perspective: 1000px;
+  padding: 6px 12px 16px 5px;
+  perspective: 940px;
   container-type: inline-size;
 }
 
 .referral-member-shell {
   position: relative;
-  border-radius: 15px;
+  border-radius: 17px;
   transform-style: preserve-3d;
 }
 
-.referral-member-shell::before {
-  content: '';
+.referral-member-shell::before,
+.referral-member-shell::after {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  transform: translate3d(2px, 4px, -3px);
+  pointer-events: none;
+  content: '';
+}
+
+.referral-member-shell::before {
+  transform: translate3d(2px, 5px, -7px);
   background: linear-gradient(
-    105deg,
-    #11191d,
-    var(--referral-metal-mid) 18%,
-    #161d21 52%,
-    var(--referral-metal-light) 95%,
-    #192025
+    112deg,
+    #0d1117,
+    var(--referral-metal-mid) 27%,
+    #151b24 55%,
+    #cbd9e2 88%,
+    #536470 98%
   );
   box-shadow:
-    1px 3px 3px #090e1380,
-    0 11px 16px -8px #080b10b3;
+    inset 0 -1px 0 #edf6ff7a,
+    0 7px 15px #1018226b;
+}
+
+.referral-member-shell::after {
+  transform: translate3d(1px, 2px, -2px);
+  border: 1px solid #ecf7ff80;
+  background: linear-gradient(
+    100deg,
+    #596c7a,
+    #e9f4fdc4 29%,
+    #445463 59%,
+    var(--referral-metal-light)
+  );
 }
 
 .referral-member-card {
   position: relative;
   isolation: isolate;
-  /* Standard card proportions, with room for wrapped or enlarged labels. */
   min-height: 63cqi;
   gap: 0;
+  overflow: hidden;
   padding-top: clamp(16px, 4.5cqi, 28px);
-  border: 1px solid var(--referral-metal-light);
+  border: 1px solid color-mix(in srgb, var(--referral-metal-light) 68%, #f7fbff);
   border-radius: inherit;
-  color: #f5f6f5;
+  color: #f7fbff;
   background:
+    linear-gradient(111deg, #0d151c64 24%, transparent 62%, #eef7ff0d),
     linear-gradient(
-      117deg,
-      #ffffff08 0 12%,
-      transparent 31% 59%,
-      #ffffff0d 83%,
-      transparent
-    ),
-    linear-gradient(
-      132deg,
+      145deg,
       var(--referral-metal-mid),
-      var(--referral-metal-dark) 56%,
+      var(--referral-metal-dark) 57%,
       var(--referral-metal-mid)
     );
   box-shadow:
-    inset 0 1px 0 #ffffff9c,
-    inset 0 -2px 0 #060b1080;
+    inset 0 1px 0 #ffffff9b,
+    inset 0 -2px 0 #070c1180;
   transform: translateZ(2px);
 }
 
@@ -119,9 +130,9 @@ For commercial licensing, please contact support@quantumnous.com
   z-index: 2;
   inset: 6px;
   border: 1px solid
-    color-mix(in srgb, var(--referral-metal-light) 29%, transparent);
-  border-radius: 9px;
-  box-shadow: inset 0 1px 0 #00000033;
+    color-mix(in srgb, var(--referral-metal-light) 38%, transparent);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 #f4fbff1d;
 }
 
 .referral-member-texture,
@@ -133,27 +144,32 @@ For commercial licensing, please contact support@quantumnous.com
 
 .referral-member-texture {
   background:
+    repeating-linear-gradient(0deg, #f8fbff12 0 1px, transparent 1px 3px),
     repeating-radial-gradient(
-      ellipse 68% 105% at 107% 4%,
-      transparent 0 6px,
-      #ffffff36 6.5px,
-      transparent 7.5px 11px
-    ),
-    repeating-radial-gradient(
-      ellipse 69% 95% at 97% 90%,
-      transparent 0 5px,
-      #ffffff28 5.5px,
-      transparent 6.5px 11px
+      ellipse 66% 118% at 100% 20%,
+      transparent 0 11px,
+      #e5f5ff25 11.5px,
+      transparent 12.5px 16px
     );
-  mask-image: linear-gradient(90deg, transparent 22%, #0008 58%, black);
+  mask-image: linear-gradient(90deg, transparent 15%, #0008 58%, black);
 }
 
 .referral-member-glare {
-  background: radial-gradient(
-    ellipse 60% 85% at var(--referral-card-glare-x) var(--referral-card-glare-y),
-    #effbff24,
-    transparent 69%
-  );
+  background:
+    radial-gradient(
+      ellipse 48% 71% at var(--referral-card-glare-x)
+        var(--referral-card-glare-y),
+      #f5fbff3d,
+      transparent 73%
+    ),
+    linear-gradient(
+      125deg,
+      transparent 38%,
+      #e8f4ff0d 48%,
+      #f9fcff24 56%,
+      #f2faff0d 64%,
+      transparent 74%
+    );
 }
 
 .referral-member-layer {
@@ -170,67 +186,55 @@ For commercial licensing, please contact support@quantumnous.com
   width: clamp(24px, 10cqi, 64px);
   height: 5px;
   border-block: 1px solid var(--referral-metal-light);
-  opacity: 0.7;
+  opacity: 0.8;
+}
+
+.referral-member-label {
+  color: #d7e3ed;
+  font-weight: 500;
+  text-shadow: 0 1px 2px #0e141dc2;
 }
 
 .referral-member-title {
-  color: #eef3f6;
-  font-size: clamp(2rem, 9cqi, 3.8rem);
+  color: #f7fbff;
+  font-size: clamp(1.7rem, 8.5cqi, 3.65rem);
   line-height: 1.12;
-}
-
-@supports (background-clip: text) {
-  .referral-member-title {
-    background: linear-gradient(
-      177deg,
-      #ffffff 15%,
-      var(--referral-metal-light) 46%,
-      #f7fbfc 53%,
-      #b7c1c6 88%
-    );
-    background-clip: text;
-    color: transparent;
-    filter: drop-shadow(0 1px 0 #080b10) drop-shadow(0 -0.6px 0 #ffffff91);
-  }
+  text-shadow: 0 2px 2px #0a0f18c9;
 }
 
 .referral-member-number {
-  color: #e7ebed;
+  color: #f1f7fc;
   font-size: clamp(0.9rem, 3.8cqi, 1.3rem);
   line-height: 1.55;
   letter-spacing: 0.075em;
   text-shadow:
-    0 -1px 0 #faffffb3,
-    0 1px 0 #17232b,
-    0 2px 0 #070e14,
-    1px 3px 2px #090c1080;
+    0 1px 0 #1d2732,
+    0 2px 2px #070d15;
   overflow-wrap: anywhere;
 }
 
 .referral-member-emblem {
-  display: flex;
+  display: grid;
   position: relative;
   flex: none;
-  justify-content: center;
-  align-items: center;
-  flex-direction: column;
-  gap: 1px;
-  width: clamp(46px, 16cqi, 88px);
-  aspect-ratio: 0.87;
-  color: #edf0ef;
-  border: 1px solid var(--referral-metal-light);
-  border-radius: 50% 50% 34% 34% / 50% 50% 20% 20%;
-  background: linear-gradient(
-    138deg,
-    var(--referral-metal-mid),
-    var(--referral-metal-dark) 51%,
-    var(--referral-metal-mid)
-  );
+  place-items: center;
+  width: clamp(46px, 17cqi, 94px);
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--referral-metal-light) 68%, #f7fbff);
+  border-radius: 28%;
+  background:
+    radial-gradient(ellipse 120% 90% at 24% 0%, #fbfdff3d, transparent 74%),
+    linear-gradient(
+      150deg,
+      var(--referral-metal-mid),
+      var(--referral-metal-dark) 71%,
+      #8298ab
+    );
   box-shadow:
-    inset 1px 1px 1px #f3fdff66,
-    inset -2px -2px 1px #0008,
-    1px 2px 0 #0a0e12,
-    2px 4px 6px #07090c66;
+    inset 0 1px 1px #eff8ffb3,
+    inset 0 -2px 2px #0007,
+    0 3px 0 #14212c,
+    1px 6px 13px #070b1399;
 }
 
 .referral-member-emblem::before {
@@ -238,29 +242,20 @@ For commercial licensing, please contact support@quantumnous.com
   position: absolute;
   inset: 4px;
   border: 1px solid
-    color-mix(in srgb, var(--referral-metal-light) 38%, transparent);
+    color-mix(in srgb, var(--referral-metal-light) 36%, transparent);
   border-radius: inherit;
 }
 
-.referral-seal-crown {
-  width: 29%;
+.referral-seal-mark {
+  width: 65%;
   height: auto;
-  color: var(--referral-metal-light);
-}
-
-.referral-seal-monogram {
-  font-size: clamp(1.1rem, 5.6cqi, 2.1rem);
-  line-height: 1;
-  letter-spacing: -0.08em;
-  text-shadow:
-    0 -1px 0 #fff,
-    1px 2px 0 #111820;
+  filter: drop-shadow(0 1px 0 #111b22) drop-shadow(0 3px 4px #0710199c);
 }
 
 .referral-member-card .referral-member-footer {
-  background: #10171a70;
+  background: #1019238a;
   border-top: 1px solid
-    color-mix(in srgb, var(--referral-metal-light) 28%, transparent);
+    color-mix(in srgb, var(--referral-metal-light) 33%, transparent);
   padding-block: clamp(13px, 3.4cqi, 20px);
 }
 
@@ -383,16 +378,12 @@ For commercial licensing, please contact support@quantumnous.com
   .referral-member-filigree {
     visibility: hidden;
   }
-
-  .referral-seal-monogram {
-    font-size: 1rem;
-  }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .referral-member-shell {
-    transform: rotateX(var(--referral-card-rotate-x, 0deg))
-      rotateY(var(--referral-card-rotate-y, 0deg));
+    transform: rotateX(calc(2deg + var(--referral-card-rotate-x, 0deg)))
+      rotateY(calc(-4deg + var(--referral-card-rotate-y, 0deg)));
     transition: transform 160ms ease-out;
   }
 }
@@ -400,10 +391,8 @@ For commercial licensing, please contact support@quantumnous.com
 @media (forced-colors: active) {
   .referral-member-title,
   .referral-member-number,
-  .referral-seal-monogram {
+  .referral-member-label {
     color: CanvasText;
     text-shadow: none;
-    filter: none;
-    background: none;
   }
 }

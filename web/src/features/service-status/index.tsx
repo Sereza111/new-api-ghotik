@@ -17,9 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Activity } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import '@/styles/service-status.css'
 
 import { PublicLayout } from '@/components/layout/components/public-layout'
 import { PageTransition } from '@/components/page-transition'
@@ -32,9 +33,11 @@ import { useStatus } from '@/hooks/use-status'
 
 import { getUptimeStatus } from './api'
 import { ModelStatusTable } from './components/model-status-table'
+import { StatusSky } from './components/status-sky'
 import { StatusSummary } from './components/status-summary'
+import { getStatusHours, STATUS_WINDOW_HOURS } from './hourly'
 
-const PERFORMANCE_WINDOW_HOURS = 24
+const STATUS_REFRESH_MS = 60_000
 
 function averageMetric(
   models: PerfModelSummary[],
@@ -47,24 +50,33 @@ function averageMetric(
 
 export function ServiceStatus() {
   const { t } = useTranslation()
-  const statusQuery = useStatus()
+  const statusQuery = useStatus(STATUS_REFRESH_MS)
   const pricingQuery = usePricingData()
   const metricsQuery = useQuery({
-    queryKey: ['perf-metrics-summary', PERFORMANCE_WINDOW_HOURS],
-    queryFn: () => getPerfMetricsSummary(PERFORMANCE_WINDOW_HOURS),
-    staleTime: 60 * 1000,
+    queryKey: ['perf-metrics-summary', STATUS_WINDOW_HOURS],
+    queryFn: () => getPerfMetricsSummary(STATUS_WINDOW_HOURS),
+    staleTime: STATUS_REFRESH_MS,
+    refetchInterval: STATUS_REFRESH_MS,
     retry: false,
   })
   const uptimeQuery = useQuery({
     queryKey: ['uptime-status'],
     queryFn: getUptimeStatus,
-    staleTime: 60 * 1000,
+    staleTime: STATUS_REFRESH_MS,
+    refetchInterval: STATUS_REFRESH_MS,
     retry: false,
   })
 
   const metrics = useMemo(
     () => metricsQuery.data?.data.models ?? [],
     [metricsQuery.data]
+  )
+  const snapshot = metricsQuery.data?.data.window_end
+  const snapshotTime =
+    snapshot && Number.isFinite(snapshot) ? snapshot * 1000 : undefined
+  const hours = useMemo(
+    () => getStatusHours((snapshotTime ?? Date.now()) / 1000),
+    [snapshotTime]
   )
   const metricsByModel = useMemo(
     () => new Map(metrics.map((metric) => [metric.model_name, metric])),
@@ -82,26 +94,20 @@ export function ServiceStatus() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <PageTransition className='mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 pt-24 pb-14 sm:px-6 lg:px-8'>
-        <header className='flex flex-col gap-4'>
-          <div className='flex flex-wrap items-center gap-3'>
-            <Activity className='text-primary size-7' aria-hidden='true' />
-            <h1 className='font-serif text-3xl font-semibold sm:text-4xl'>
-              {t('Service Status')}
-            </h1>
+      <PageTransition className='mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-24 pb-14 sm:px-6 lg:px-8'>
+        <StatusSky snapshotTime={snapshotTime} />
+        {(pricingQuery.error || metricsQuery.error) && (
+          <div className='flex flex-wrap gap-2' role='status'>
             {pricingQuery.error && (
               <Badge variant='warning'>
                 {t('Failed to fetch the catalog')}
               </Badge>
             )}
-            <Badge variant='outline'>{t('Last 24 hours')}</Badge>
-          </div>
-          <p className='text-muted-foreground max-w-3xl text-sm leading-6'>
-            {t(
-              'Live metrics from the last 24 hours. Models without recent traffic are shown as configured, not falsely operational.'
+            {metricsQuery.error && (
+              <Badge variant='warning'>{t('Metrics unavailable')}</Badge>
             )}
-          </p>
-        </header>
+          </div>
+        )}
 
         <StatusSummary
           gatewayReady={gatewayReady}
@@ -118,6 +124,9 @@ export function ServiceStatus() {
         <ModelStatusTable
           models={pricingQuery.models}
           metricsByModel={metricsByModel}
+          hours={hours}
+          hasSnapshot={Boolean(metricsQuery.data)}
+          metricsUnavailable={Boolean(metricsQuery.error)}
           loading={pricingQuery.isLoading}
         />
 

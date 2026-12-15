@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { ServiceStatus } from '../index'
@@ -31,6 +31,7 @@ vi.mock('@tanstack/react-query', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'en' },
     t: (key: string, values?: { count?: number; total?: number }) => {
       if (!values) return key
       return key
@@ -84,6 +85,7 @@ describe('ServiceStatus', () => {
           error: null,
           data: {
             data: {
+              window_end: Date.parse('2026-12-15T21:15:00Z') / 1000,
               models: [
                 {
                   model_name: 'gpt-5.6-sol',
@@ -91,9 +93,18 @@ describe('ServiceStatus', () => {
                   success_rate: 100,
                   avg_tps: 35.44,
                   recent_success_series: [
-                    { ts: 1, success_rate: 100 },
-                    { ts: 2, success_rate: 100 },
-                    { ts: 3, success_rate: 100 },
+                    {
+                      ts: Date.parse('2026-12-15T21:00:00Z') / 1000,
+                      success_rate: 0,
+                    },
+                    {
+                      ts: Date.parse('2026-12-15T19:00:00Z') / 1000,
+                      success_rate: 100,
+                    },
+                    {
+                      ts: Date.parse('2026-12-14T21:00:00Z') / 1000,
+                      success_rate: 83,
+                    },
                   ],
                 },
               ],
@@ -115,10 +126,10 @@ describe('ServiceStatus', () => {
     expect(
       screen.queryByText('All systems operational')
     ).not.toBeInTheDocument()
-    expect(screen.getByText('1 of 2 models')).toBeInTheDocument()
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
     expect(screen.getAllByText('100.00%').length).toBeGreaterThan(0)
     expect(screen.getAllByText('20.30s').length).toBeGreaterThan(0)
-    expect(screen.getByText('No recent traffic')).toBeInTheDocument()
+    expect(screen.getAllByText('No recent traffic').length).toBeGreaterThan(1)
   })
 
   test('identifies the failed catalog request', () => {
@@ -131,6 +142,62 @@ describe('ServiceStatus', () => {
     render(<ServiceStatus />)
 
     expect(screen.getByText('Failed to fetch the catalog')).toBeInTheDocument()
+  })
+
+  test('aligns 24 hourly cells across midnight and retains missing hours', () => {
+    render(<ServiceStatus />)
+
+    const timelines = screen.getAllByRole('group', {
+      name: /Recent success rates/,
+    })
+    expect(timelines).toHaveLength(2)
+    const hours = within(timelines[0]).getAllByRole('button')
+    expect(hours).toHaveLength(24)
+    expect(hours[20]).toHaveAccessibleName(/No recent traffic/)
+    expect(hours[21]).toHaveAccessibleName(/100\.00%/)
+    expect(hours[22]).toHaveAccessibleName(/No recent traffic/)
+    expect(hours[23]).toHaveAccessibleName(/0\.00%/)
+    expect(hours[23]).toHaveAttribute('aria-current', 'time')
+    expect(hours[23]).toHaveAccessibleName(/00:00/)
+    expect(within(timelines[1]).getAllByRole('button')).toHaveLength(24)
+
+    act(() => hours[23].focus())
+    fireEvent.keyDown(hours[23], { key: 'ArrowLeft' })
+    expect(hours[22]).toHaveFocus()
+    expect(hours[22]).toHaveAttribute('tabindex', '0')
+  })
+
+  test('advances the Moscow clock and changes the sky at dawn without navigation', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-15T02:59:59Z'))
+      const { container, unmount } = render(<ServiceStatus />)
+      const clock = screen.getByLabelText('Current time')
+      const sky = container.querySelector('header')
+      expect(clock).toHaveTextContent('05:59:59')
+      expect(sky).toHaveAttribute('data-phase', 'night')
+      act(() => vi.advanceTimersByTime(1000))
+      expect(clock).toHaveTextContent('06:00:00')
+      expect(sky).toHaveAttribute('data-phase', 'dawn')
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('reports failed metric collection without presenting it as idle traffic', () => {
+    useQueryMock.mockImplementation((options: { queryKey: string[] }) => {
+      if (options.queryKey[0] === 'perf-metrics-summary') {
+        return { isLoading: false, error: new Error('offline') }
+      }
+      return { isLoading: false, data: { data: [] } }
+    })
+
+    render(<ServiceStatus />)
+
+    expect(screen.getAllByText('Metrics unavailable').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('No recent traffic')).toHaveLength(1)
+    expect(screen.queryByText('Last updated')).not.toBeInTheDocument()
   })
 
   test('renders configured historical uptime monitors when available', () => {

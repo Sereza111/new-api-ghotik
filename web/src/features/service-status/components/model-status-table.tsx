@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
@@ -28,41 +29,114 @@ import {
 } from '@/features/performance-metrics/lib/format'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import type { PricingModel } from '@/features/pricing/types'
+import { toIntlLocale } from '@/i18n/languages'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
+
+import { STATUS_TIME_ZONE } from '../hourly'
+import { HourlyTimeline } from './hourly-timeline'
 
 type ModelStatusTableProps = {
   models: PricingModel[]
   metricsByModel: Map<string, PerfModelSummary>
+  hours: readonly number[]
+  hasSnapshot: boolean
+  metricsUnavailable: boolean
   loading: boolean
 }
 
 export function ModelStatusTable(props: ModelStatusTableProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const dateFormat = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: STATUS_TIME_ZONE,
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }),
+    [locale]
+  )
+  const models = useMemo(
+    () =>
+      [...props.models].sort((a, b) => {
+        const observedA = Number(props.metricsByModel.has(a.model_name))
+        const observedB = Number(props.metricsByModel.has(b.model_name))
+        return observedB - observedA || a.model_name.localeCompare(b.model_name)
+      }),
+    [props.models, props.metricsByModel]
+  )
+  let idleLabel = t('No data')
+  if (props.hasSnapshot) idleLabel = t('No recent traffic')
+  else if (props.metricsUnavailable) idleLabel = t('Metrics unavailable')
+
   return (
-    <section className='overflow-hidden rounded-md border'>
-      <div className='overflow-x-auto'>
-        <div className='min-w-[820px]'>
-          <div className='bg-muted/20 grid grid-cols-[minmax(240px,1fr)_110px_130px_130px_180px] gap-4 border-b px-4 py-3 text-xs font-medium'>
-            <span>{t('Model')}</span>
-            <span>{t('Success rate')}</span>
-            <span>{t('Average latency')}</span>
-            <span>{t('Throughput')}</span>
-            <span>{t('Recent intervals')}</span>
-          </div>
-          {props.loading ? (
-            <StatusRowsSkeleton />
-          ) : (
-            props.models.map((model) => (
-              <ModelStatusRow
-                key={model.model_name}
-                model={model}
-                metric={props.metricsByModel.get(model.model_name)}
-              />
-            ))
-          )}
+    <section className='vl-status-models overflow-hidden rounded-md border'>
+      <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3'>
+        <h2 className='text-sm font-semibold'>{t('Recent intervals')}</h2>
+        <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
+          <span className='inline-flex items-center gap-1.5'>
+            <i
+              aria-hidden='true'
+              className='size-2 rounded-sm'
+              data-level='excellent'
+            />
+            ≥90%
+          </span>
+          <span className='inline-flex items-center gap-1.5'>
+            <i
+              aria-hidden='true'
+              className='size-2 rounded-sm'
+              data-level='warning'
+            />
+            {t('Degraded')}
+          </span>
+          <span className='inline-flex items-center gap-1.5'>
+            <i
+              aria-hidden='true'
+              className='size-2 rounded-sm'
+              data-level='critical'
+            />
+            &lt;70%
+          </span>
+          <span className='inline-flex items-center gap-1.5'>
+            <i
+              aria-hidden='true'
+              className='size-2 rounded-sm'
+              data-level='unknown'
+            />
+            {t('No recent traffic')}
+          </span>
+          <span className='font-mono'>24 × 1h · UTC+3</span>
         </div>
       </div>
+      <div
+        className='vl-status-model-grid bg-muted/10 hidden border-b px-4 py-2.5 text-xs font-medium lg:grid'
+        aria-hidden='true'
+      >
+        <span>{t('Model')}</span>
+        <span>{t('Success rate')}</span>
+        <span>{t('Average latency')}</span>
+        <span>{t('Throughput')}</span>
+        <span>{t('Last 24 hours')}</span>
+      </div>
+      {props.loading ? (
+        <StatusRowsSkeleton />
+      ) : (
+        models.map((model) => (
+          <ModelStatusRow
+            key={model.model_name}
+            model={model}
+            metric={props.metricsByModel.get(model.model_name)}
+            hours={props.hours}
+            dateFormat={dateFormat}
+            idleLabel={idleLabel}
+          />
+        ))
+      )}
     </section>
   )
 }
@@ -70,17 +144,15 @@ export function ModelStatusTable(props: ModelStatusTableProps) {
 function ModelStatusRow(props: {
   model: PricingModel
   metric: PerfModelSummary | undefined
+  hours: readonly number[]
+  dateFormat: Intl.DateTimeFormat
+  idleLabel: string
 }) {
   const { t } = useTranslation()
   const modelIconKey = props.model.icon || props.model.vendor_icon
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 16) : null
-  const rates =
-    props.metric?.recent_success_series
-      ?.map((point) => point.success_rate)
-      .filter(Number.isFinite) ?? []
-
   return (
-    <div className='grid grid-cols-[minmax(240px,1fr)_110px_130px_130px_180px] items-center gap-4 border-b px-4 py-3 last:border-b-0'>
+    <div className='vl-status-model-row vl-status-model-grid grid items-center border-b px-4 py-3 last:border-b-0'>
       <div className='flex min-w-0 items-center gap-3'>
         <span
           className={cn(
@@ -105,59 +177,54 @@ function ModelStatusRow(props: {
       </div>
       {props.metric ? (
         <>
-          <span
-            className={cn(
-              'font-mono text-sm font-semibold tabular-nums',
-              getSuccessRateTextClass(props.metric.success_rate)
-            )}
-          >
-            {formatUptimePct(props.metric.success_rate)}
-          </span>
-          <span className='font-mono text-sm tabular-nums'>
-            {formatLatency(props.metric.avg_latency_ms)}
-          </span>
-          <span className='font-mono text-sm tabular-nums'>
-            {formatThroughput(props.metric.avg_tps)}
-          </span>
-          <RecentIntervals rates={rates} />
+          <ModelMetric
+            label={t('Success rate')}
+            value={formatUptimePct(props.metric.success_rate)}
+            valueClassName={getSuccessRateTextClass(props.metric.success_rate)}
+          />
+          <ModelMetric
+            label={t('Average latency')}
+            value={formatLatency(props.metric.avg_latency_ms)}
+          />
+          <ModelMetric
+            label={t('Throughput')}
+            value={formatThroughput(props.metric.avg_tps)}
+          />
         </>
       ) : (
-        <div className='text-muted-foreground col-span-4 text-sm'>
-          {t('No recent traffic')}
+        <div className='text-muted-foreground col-span-3 text-sm'>
+          {props.idleLabel}
         </div>
       )}
+      <HourlyTimeline
+        model={props.model.model_name}
+        hours={props.hours}
+        series={props.metric?.recent_success_series}
+        dateFormat={props.dateFormat}
+        idleLabel={props.idleLabel}
+      />
     </div>
   )
 }
 
-function RecentIntervals(props: { rates: number[] }) {
-  const { t } = useTranslation()
-  const rates = props.rates.slice(-6)
-  if (rates.length === 0) {
-    return <span className='text-muted-foreground text-xs'>—</span>
-  }
-  const occurrences = new Map<number, number>()
-  const rateItems = rates.map((rate) => {
-    const occurrence = (occurrences.get(rate) ?? 0) + 1
-    occurrences.set(rate, occurrence)
-    return { key: `${rate}:${occurrence}`, rate }
-  })
-
+function ModelMetric(props: {
+  label: string
+  value: string
+  valueClassName?: string
+}) {
   return (
-    <div
-      className='flex items-center gap-1'
-      aria-label={t('Recent success rates')}
-    >
-      {rateItems.map((item) => (
-        <span
-          key={item.key}
-          title={formatUptimePct(item.rate)}
-          className={cn(
-            'h-5 min-w-5 flex-1 rounded-sm',
-            getSuccessRateDotClass(item.rate)
-          )}
-        />
-      ))}
+    <div className='flex min-w-0 flex-col gap-0.5'>
+      <span className='text-muted-foreground text-[11px] lg:sr-only'>
+        {props.label}
+      </span>
+      <span
+        className={cn(
+          'font-mono text-sm font-semibold tabular-nums',
+          props.valueClassName
+        )}
+      >
+        {props.value}
+      </span>
     </div>
   )
 }
@@ -166,12 +233,15 @@ function StatusRowsSkeleton() {
   return (
     <div className='flex flex-col gap-0'>
       {['first', 'second', 'third'].map((key) => (
-        <div key={key} className='grid grid-cols-5 gap-4 border-b px-4 py-3'>
-          <Skeleton className='h-8 w-48' />
-          <Skeleton className='h-5 w-16' />
-          <Skeleton className='h-5 w-20' />
-          <Skeleton className='h-5 w-20' />
-          <Skeleton className='h-5 w-full' />
+        <div
+          key={key}
+          className='vl-status-model-row vl-status-model-grid grid items-center border-b px-4 py-3'
+        >
+          <Skeleton className='h-8 w-44 max-w-full' />
+          <Skeleton className='h-5 w-16 max-w-full' />
+          <Skeleton className='h-5 w-20 max-w-full' />
+          <Skeleton className='h-5 w-20 max-w-full' />
+          <Skeleton className='vl-status-hourly h-6 w-full' />
         </div>
       ))}
     </div>

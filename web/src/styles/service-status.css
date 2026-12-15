@@ -1,0 +1,355 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+.vl-status-sky {
+  --vl-sky-base: #101b2c;
+  --vl-sky-glow: #4c6a93;
+  --vl-sky-glare: #8eb6da35;
+  --vl-sun-opacity: 0;
+  --vl-moon-opacity: 0.94;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  min-height: 12.5rem;
+  padding: clamp(1.1rem, 3.2vw, 2rem);
+  overflow: hidden;
+  border: 1px solid #7092b058;
+  border-radius: 0.625rem;
+  background-color: var(--vl-sky-base);
+  color: #f7fbff;
+  transition: background-color 1.5s ease;
+}
+
+.vl-status-sky[data-phase='day'] {
+  --vl-sky-base: #285d78;
+  --vl-sky-glow: #8ac2d7;
+  --vl-sky-glare: #d3f0f275;
+  --vl-sun-opacity: 1;
+  --vl-moon-opacity: 0;
+}
+
+.vl-status-sky[data-phase='dawn'] {
+  --vl-sky-base: #39415b;
+  --vl-sky-glow: #ba8e80;
+  --vl-sky-glare: #ffcbae74;
+  --vl-sun-opacity: 0.85;
+  --vl-moon-opacity: 0;
+}
+
+.vl-status-sky[data-phase='dusk'] {
+  --vl-sky-base: #233148;
+  --vl-sky-glow: #8e6d7f;
+  --vl-sky-glare: #edbe9f5c;
+  --vl-sun-opacity: 0.6;
+  --vl-moon-opacity: 0;
+}
+
+.vl-status-sky-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 68% 106%,
+    var(--vl-sky-glow),
+    transparent 66%
+  );
+  mask-image: linear-gradient(90deg, transparent 4%, #000 45%);
+}
+
+.vl-status-sky-scene::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(90deg, transparent 59%, #09121c82 100%);
+}
+
+.vl-status-stars {
+  position: absolute;
+  inset: 0;
+  opacity: var(--vl-moon-opacity);
+  background:
+    radial-gradient(circle at 30% 23%, #dae9fb 0 0.6px, transparent 1.25px),
+    radial-gradient(circle at 39% 61%, #a4cae5 0 0.65px, transparent 1.3px),
+    radial-gradient(circle at 50% 36%, #d7edff 0 0.75px, transparent 1.4px),
+    radial-gradient(circle at 61% 16%, #a4cae5 0 0.65px, transparent 1.25px),
+    radial-gradient(circle at 77% 18%, #fff 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 81% 75%, #a4cae5 0 0.65px, transparent 1.45px),
+    radial-gradient(circle at 88% 46%, #dae9fb 0 0.65px, transparent 1.2px),
+    radial-gradient(circle at 93% 20%, #cae7ff 0 0.75px, transparent 1.4px);
+  transition: opacity 1.5s ease;
+}
+
+.vl-status-orbit {
+  position: absolute;
+  top: 43%;
+  left: 47%;
+  width: 42%;
+  height: 45%;
+  border: 1px solid #b5d8fa24;
+  border-radius: 50%;
+  transform: rotate(-15deg);
+}
+
+.vl-status-sun,
+.vl-status-moon {
+  position: absolute;
+  top: 46%;
+  right: 27%;
+  width: clamp(6.75rem, 12vw, 10.25rem);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  transition:
+    opacity 1.5s ease,
+    transform 1.5s ease;
+}
+
+.vl-status-moon {
+  opacity: var(--vl-moon-opacity);
+  object-fit: cover;
+  filter: saturate(0.35) brightness(0.9)
+    drop-shadow(0 0 18px var(--vl-sky-glare));
+}
+
+.vl-status-sun {
+  opacity: var(--vl-sun-opacity);
+  background: radial-gradient(
+    circle at 53% 29%,
+    #fffbed 3%,
+    #fff0cf 57%,
+    #ffc580 100%
+  );
+  box-shadow: 0 0 52px 17px var(--vl-sky-glare);
+}
+
+.vl-status-sky[data-phase='dawn'] .vl-status-sun,
+.vl-status-sky[data-phase='dusk'] .vl-status-sun {
+  transform: translateY(-10%);
+}
+
+.vl-status-heading,
+.vl-status-clock {
+  position: relative;
+  min-width: 0;
+  text-shadow: 0 1px 5px #090f1a;
+}
+
+.vl-status-window,
+.vl-status-clock-caption,
+.vl-status-updated {
+  color: #d4e4ee;
+  font-size: 0.8125rem;
+}
+
+.vl-status-window {
+  margin-top: 0.5rem;
+}
+
+.vl-status-clock {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.vl-status-clock-caption span {
+  margin-inline-start: 0.25rem;
+  color: #b7d5e7;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.vl-status-updated {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.vl-status-updated time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-status-models {
+  background: var(--background);
+}
+
+.vl-status-summary > :nth-child(-n + 4) {
+  border-bottom: 1px solid var(--border);
+}
+
+.vl-status-summary > :nth-child(odd):not(:last-child) {
+  border-right: 1px solid var(--border);
+}
+
+.vl-status-summary > :last-child {
+  grid-column: span 2;
+  min-height: 3.5rem;
+  flex-direction: row;
+  align-items: center;
+}
+
+.vl-status-model-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 0.75rem;
+  row-gap: 0.625rem;
+}
+
+.vl-status-model-row > :first-child,
+.vl-status-hourly {
+  grid-column: 1 / -1;
+}
+
+.vl-status-hour-grid {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 0.1875rem;
+}
+
+.vl-status-hour-cell {
+  min-width: 0;
+  height: 1.125rem;
+  padding: 0;
+  border: 1px solid #0001;
+  border-radius: 0.1875rem;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.vl-status-hour-cell[aria-current='time'] {
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--foreground) 70%, transparent);
+}
+
+.vl-status-hour-cell:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--foreground);
+  outline-offset: 1px;
+}
+
+.vl-status-hour-cell:hover {
+  filter: brightness(1.18);
+}
+
+.vl-status-models [data-level='excellent'] {
+  background-color: #19a977;
+}
+
+.vl-status-models [data-level='good'] {
+  background-color: #52b290;
+}
+
+.vl-status-models [data-level='warning'] {
+  background-color: #d5923d;
+}
+
+.vl-status-models [data-level='critical'] {
+  background-color: #ee5962;
+}
+
+.vl-status-models [data-level='unknown'] {
+  background-color: color-mix(
+    in srgb,
+    var(--muted-foreground) 22%,
+    var(--background)
+  );
+  background-image: repeating-linear-gradient(
+    130deg,
+    transparent 0 3px,
+    #899caa25 3px 4px
+  );
+}
+
+.vl-status-hour-detail {
+  margin-top: 0.3rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+@media (min-width: 64rem) {
+  .vl-status-summary > :nth-child(-n + 4) {
+    border-bottom: 0;
+    border-right: 1px solid var(--border);
+  }
+
+  .vl-status-summary > :last-child {
+    grid-column: auto;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .vl-status-model-grid {
+    grid-template-columns: minmax(10rem, 1fr) repeat(
+        3,
+        minmax(4.5rem, 0.39fr)
+      ) minmax(16rem, 1.38fr);
+    column-gap: 1rem;
+  }
+
+  .vl-status-model-row > :first-child,
+  .vl-status-hourly {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .vl-status-sky-scene {
+    mask-image: linear-gradient(90deg, transparent, #000 70%);
+  }
+
+  .vl-status-sun,
+  .vl-status-moon {
+    top: 40%;
+    right: -1.75rem;
+  }
+
+  .vl-status-sky-scene::after {
+    background: linear-gradient(90deg, transparent 30%, #09121c72 100%);
+  }
+
+  .vl-status-hour-grid {
+    gap: 0.125rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-status-sky,
+  .vl-status-stars,
+  .vl-status-sun,
+  .vl-status-moon,
+  .vl-status-hour-cell {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .vl-status-sky-scene {
+    display: none;
+  }
+
+  .vl-status-hour-cell[aria-current='time'] {
+    border-color: Highlight;
+  }
+}
