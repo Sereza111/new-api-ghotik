@@ -596,6 +596,8 @@ For commercial licensing, please contact support@quantumnous.com
 :root {
   /* The Latin face is already bundled. Use system UI for Cyrillic. */
   --vl-sans: 'Public Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  --vl-shell-width: 120rem;
+  --vl-shell-gutter: clamp(0.875rem, 3.125vw, 3.75rem);
 }
 
 .vl-public-surface {

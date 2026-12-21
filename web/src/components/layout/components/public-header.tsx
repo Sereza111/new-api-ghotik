@@ -16,44 +16,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Menu } from 'lucide-react'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import '@/styles/public-header.css'
-
 import { Dialog } from '@/components/dialog'
-import { LanguageSwitcher } from '@/components/language-switcher'
-import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
-import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SystemUpdateAction } from '@/features/system-update/system-update-action'
-import { useNotifications } from '@/hooks/use-notifications'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
-import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
+import { HeaderActions } from './header-actions'
 import { HeaderLogo } from './header-logo'
 import { SystemBrand } from './system-brand'
+import { TopNav } from './top-nav'
 
 const AUTH_PROMPT_SECONDS = 5
 
@@ -94,10 +75,6 @@ export function PublicHeader(props: PublicHeaderProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [scrolled, setScrolled] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [linksFit, setLinksFit] = useState(false)
-  const navSpace = useRef<HTMLDivElement>(null)
-  const navLinksRow = useRef<HTMLDivElement>(null)
   const [authPromptTarget, setAuthPromptTarget] =
     useState<AuthPromptTarget | null>(null)
   const [authPromptSecondsLeft, setAuthPromptSecondsLeft] =
@@ -110,10 +87,6 @@ export function PublicHeader(props: PublicHeaderProps) {
     logoLoaded,
   } = useSystemConfig()
   const dynamicLinks = useTopNavLinks()
-  const notifications = useNotifications()
-  const routerState = useRouterState()
-  const pathname = routerState.location.pathname.replace(/\/$/, '') || '/'
-
   const user = auth.user
   const isAuthenticated = !!user
   const displaySiteName = customSiteName || systemName
@@ -149,23 +122,6 @@ export function PublicHeader(props: PublicHeaderProps) {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  useLayoutEffect(() => {
-    const space = navSpace.current
-    const row = navLinksRow.current
-    if (!space || !row) return
-
-    const measure = () => {
-      const required = row.getBoundingClientRect().width
-      const available = space.getBoundingClientRect().width
-      setLinksFit(required > 0 && required <= available)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(space)
-    observer.observe(row)
-    return () => observer.disconnect()
-  }, [])
-
   useEffect(() => {
     if (!authPromptTarget) return
 
@@ -196,227 +152,60 @@ export function PublicHeader(props: PublicHeaderProps) {
     navigate({ to: '/sign-in', search: { redirect } })
   }, [authPromptTarget?.href, navigate])
 
-  const handleNavLinkClick = useCallback(
-    (
-      event: React.MouseEvent<HTMLAnchorElement>,
-      link: TopNavLink,
-      closeMenu = false
-    ) => {
-      if (link.disabled) {
-        event.preventDefault()
-        return
-      }
-
-      if (link.requiresAuth) {
-        event.preventDefault()
-        if (closeMenu) {
-          setMenuOpen(false)
-        }
-        setAuthPromptSecondsLeft(AUTH_PROMPT_SECONDS)
-        setAuthPromptTarget({
-          title: t(link.title),
-          href: link.href,
-        })
-        return
-      }
-
-      if (closeMenu) {
-        setMenuOpen(false)
-      }
-    },
-    [t]
-  )
-
   return (
     <>
-      <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <header
-          className='vl-public-surface vl-public-header pointer-events-none fixed inset-x-0 top-0 z-50'
-          data-scrolled={scrolled}
-        >
-          <div className='vl-public-wrap pointer-events-auto mx-auto'>
-            <nav className='vl-public-bar'>
-              {/* Logo */}
-              <div className='vl-public-brand @container/system-brand flex min-w-0 flex-1 items-center gap-1'>
-                {customLogo || customSiteName ? (
-                  <Link
-                    to={homeUrl}
-                    className='group flex min-w-0 items-center gap-2.5'
-                  >
-                    <div className='flex size-7 shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
-                      {logoContent}
-                    </div>
-                    <span
-                      className='max-w-48 truncate text-sm font-semibold tracking-tight'
-                      title={displaySiteName}
-                    >
-                      {loading ? (
-                        <Skeleton className='h-4 w-16' />
-                      ) : (
-                        displaySiteName
-                      )}
-                    </span>
-                  </Link>
-                ) : (
-                  <SystemBrand variant='inline' homeUrl={homeUrl} />
-                )}
-                <SystemUpdateAction presentation='version' />
-              </div>
-
-              <div
-                ref={navSpace}
-                data-slot='public-nav-space'
-                className='vl-public-links relative order-last flex h-10 w-9 min-w-9 items-center lg:order-none lg:w-auto'
-              >
-                <div
-                  ref={navLinksRow}
-                  inert={!linksFit}
-                  aria-hidden={!linksFit}
-                  className={cn(
-                    'vl-public-link-row hidden w-max shrink-0 items-center gap-0.5 whitespace-nowrap lg:flex',
-                    !linksFit && 'invisible'
-                  )}
-                >
-                  {links.map((link) => {
-                    const isActive = pathname === link.href
-                    if (link.external) {
-                      return (
-                        <a
-                          key={`${link.title}:${link.href}`}
-                          href={link.href}
-                          title={t(link.title)}
-                          target='_blank'
-                          rel='noopener noreferrer'
-                          aria-disabled={link.disabled}
-                          tabIndex={link.disabled ? -1 : undefined}
-                          onClick={(event) => handleNavLinkClick(event, link)}
-                          className={cn(
-                            'vl-public-link text-muted-foreground hover:text-foreground',
-                            link.disabled && 'pointer-events-none opacity-50'
-                          )}
-                        >
-                          {t(link.title)}
-                        </a>
-                      )
-                    }
-                    return (
-                      <Link
-                        key={`${link.title}:${link.href}`}
-                        to={link.href}
-                        title={t(link.title)}
-                        disabled={link.disabled}
-                        aria-current={isActive ? 'page' : undefined}
-                        onClick={(event) => handleNavLinkClick(event, link)}
-                        className={cn(
-                          'vl-public-link',
-                          isActive
-                            ? 'text-foreground'
-                            : 'text-muted-foreground hover:text-foreground',
-                          link.disabled && 'pointer-events-none opacity-50'
-                        )}
-                      >
-                        {t(link.title)}
-                      </Link>
-                    )
-                  })}
-                </div>
-                <SheetTrigger
-                  aria-label={t('Toggle navigation menu')}
-                  render={
-                    <Button
-                      variant='ghost'
-                      size='icon'
-                      className={cn(
-                        'absolute end-0 size-9',
-                        linksFit && !menuOpen && 'lg:hidden'
-                      )}
-                    />
-                  }
-                >
-                  <Menu aria-hidden='true' />
-                </SheetTrigger>
-              </div>
-
-              <div className='vl-public-actions flex shrink-0 items-center'>
-                {showLanguageSwitcher && <LanguageSwitcher showCode />}
-                {showThemeSwitch && <ThemeSwitch />}
-                {showNotifications && (
-                  <NotificationPopover
-                    open={notifications.popoverOpen}
-                    onOpenChange={notifications.setPopoverOpen}
-                    unreadCount={notifications.unreadCount}
-                    activeTab={notifications.activeTab}
-                    onTabChange={notifications.setActiveTab}
-                    notice={notifications.notice}
-                    announcements={notifications.announcements}
-                    loading={notifications.loading}
-                  />
-                )}
-
-                {showAuthButtons && authContent}
-              </div>
-            </nav>
-          </div>
-        </header>
-
-        <SheetContent className='w-full overflow-y-auto sm:max-w-sm'>
-          <SheetTitle className='sr-only'>
-            {t('Toggle navigation menu')}
-          </SheetTitle>
-          <div className='flex min-h-full flex-col justify-between gap-5 px-8 pt-16 pb-10'>
-            <nav className='vl-public-drawer flex flex-col gap-1'>
-              {links.map((link) => {
-                const isActive = pathname === link.href
-                const linkClassName = cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-3 text-base font-medium tracking-tight',
-                  isActive ? 'text-foreground' : 'text-muted-foreground',
-                  link.disabled && 'pointer-events-none opacity-50'
-                )
-                if (link.external) {
-                  return (
-                    <a
-                      key={`${link.title}:${link.href}`}
-                      href={link.href}
-                      target='_blank'
-                      rel='noopener noreferrer'
-                      aria-disabled={link.disabled}
-                      tabIndex={link.disabled ? -1 : undefined}
-                      onClick={(event) => handleNavLinkClick(event, link, true)}
-                      className={linkClassName}
-                    >
-                      {t(link.title)}
-                    </a>
-                  )
-                }
-                return (
-                  <Link
-                    key={`${link.title}:${link.href}`}
-                    to={link.href}
-                    disabled={link.disabled}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={(event) => handleNavLinkClick(event, link, true)}
-                    className={linkClassName}
-                  >
-                    {t(link.title)}
-                  </Link>
-                )
-              })}
-            </nav>
-
-            <div className='flex flex-col gap-3'>
-              {showAuthButtons && (
+      <header
+        className='vl-nav-surface vl-public-surface vl-public-header pointer-events-none fixed inset-x-0 top-0 z-50'
+        data-scrolled={scrolled}
+      >
+        <div className='vl-public-wrap pointer-events-auto mx-auto'>
+          <div className='vl-public-bar'>
+            {/* Logo */}
+            <div className='vl-public-brand flex min-w-0 flex-1 items-center gap-1'>
+              {customLogo || customSiteName ? (
                 <Link
-                  to={isAuthenticated ? '/dashboard' : '/sign-in'}
-                  onClick={() => setMenuOpen(false)}
-                  className='bg-foreground text-background inline-flex h-10 items-center justify-center rounded-lg text-sm font-medium transition-opacity hover:opacity-90 active:opacity-80'
+                  to={homeUrl}
+                  className='group flex min-w-0 items-center gap-2.5'
                 >
-                  {isAuthenticated ? t('Go to Dashboard') : t('Sign in')}
+                  <div className='flex size-7 shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
+                    {logoContent}
+                  </div>
+                  <span
+                    className='max-w-48 truncate text-sm font-semibold tracking-tight'
+                    title={displaySiteName}
+                  >
+                    {loading ? (
+                      <Skeleton className='h-4 w-16' />
+                    ) : (
+                      displaySiteName
+                    )}
+                  </span>
                 </Link>
+              ) : (
+                <SystemBrand variant='inline' homeUrl={homeUrl} />
               )}
+              <SystemUpdateAction presentation='version' />
             </div>
+
+            <TopNav
+              links={links}
+              showAuthButtons={showAuthButtons}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={(link) => {
+                setAuthPromptSecondsLeft(AUTH_PROMPT_SECONDS)
+                setAuthPromptTarget({ title: t(link.title), href: link.href })
+              }}
+            />
+            <HeaderActions
+              showLanguageSwitcher={showLanguageSwitcher}
+              showThemeSwitch={showThemeSwitch}
+              showNotifications={showNotifications}
+            >
+              {showAuthButtons && authContent}
+            </HeaderActions>
           </div>
-        </SheetContent>
-      </Sheet>
+        </div>
+      </header>
 
       <Dialog
         open={!!authPromptTarget}

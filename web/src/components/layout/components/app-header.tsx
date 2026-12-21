@@ -21,14 +21,11 @@ import { WalletCards } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfigDrawer } from '@/components/config-drawer'
-import { LanguageSwitcher } from '@/components/language-switcher'
-import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { Button } from '@/components/ui/button'
 import { ConnectionTutorialButton } from '@/features/onboarding/connection-tour'
 import { SystemUpdateAction } from '@/features/system-update/system-update-action'
-import { useNotifications } from '@/hooks/use-notifications'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { formatWalletBalance } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth-store'
@@ -36,6 +33,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
 import { Header } from './header'
+import { HeaderActions } from './header-actions'
 import { SystemBrand } from './system-brand'
 import { TopNav } from './top-nav'
 
@@ -106,17 +104,19 @@ function HeaderBalance() {
   const { t } = useTranslation()
   const balance = useAuthStore((state) => state.auth.user?.quota)
   const exactBalance = useAuthStore((state) => state.auth.user?.quota_exact)
+  const amount = formatWalletBalance(balance, exactBalance)
 
   return (
     <Button
       variant='ghost'
       size='sm'
-      className='hidden border-l pl-3 font-mono tabular-nums xl:inline-flex'
+      className='vl-console-wallet hidden tabular-nums xl:inline-flex'
+      title={amount}
       aria-label={t('Wallet')}
       render={<Link to='/wallet' />}
     >
       <WalletCards data-icon='inline-start' />
-      {formatWalletBalance(balance, exactBalance)}
+      <span className='truncate'>{amount}</span>
     </Button>
   )
 }
@@ -135,48 +135,34 @@ export function AppHeader({
   const dynamicLinks = useTopNavLinks()
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
-  // Notifications hook
-  const notifications = useNotifications()
-
   return (
-    <Header>
-      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1'>
-        <SystemBrand variant='inline' />
-        <SystemUpdateAction presentation='version' />
-      </div>
-
-      {leftContent ? (
-        <div className='ms-2 flex items-center'>{leftContent}</div>
-      ) : null}
-
-      {rightContent ?? (
-        <div className='ms-auto flex shrink-0 items-center gap-1 sm:gap-2'>
-          {showTopNav && (
-            <div className='me-1 hidden lg:block'>
-              <TopNav links={links} />
-            </div>
-          )}
-          <HeaderBalance />
-          <ConnectionTutorialButton />
-          {showSearch && (
-            <Search className='w-8 flex-none [&>span]:hidden sm:[&>span]:inline' />
-          )}
-          {showNotifications && (
-            <NotificationPopover
-              open={notifications.popoverOpen}
-              onOpenChange={notifications.setPopoverOpen}
-              unreadCount={notifications.unreadCount}
-              activeTab={notifications.activeTab}
-              onTabChange={notifications.setActiveTab}
-              notice={notifications.notice}
-              announcements={notifications.announcements}
-              loading={notifications.loading}
-            />
-          )}
-          <LanguageSwitcher />
-          {showConfigDrawer && <ConfigDrawer />}
-          {showProfileDropdown && <ProfileDropdown />}
+    <Header className='vl-nav-surface vl-console-header'>
+      <div className='vl-console-start'>
+        <div className='vl-public-brand flex min-w-0 items-center gap-1'>
+          <SystemBrand variant='inline' />
+          <SystemUpdateAction presentation='version' />
         </div>
+        {leftContent}
+        {!rightContent && (
+          <>
+            <HeaderBalance />
+            <ConnectionTutorialButton />
+          </>
+        )}
+      </div>
+      {rightContent ?? (
+        <>
+          {showTopNav && (
+            <TopNav links={links} activeHref='/dashboard' isAuthenticated />
+          )}
+          <div className='vl-console-end'>
+            {showSearch && <Search className='vl-console-search' />}
+            {showConfigDrawer && <ConfigDrawer />}
+            <HeaderActions showNotifications={showNotifications}>
+              {showProfileDropdown && <ProfileDropdown />}
+            </HeaderActions>
+          </div>
+        </>
       )}
     </Header>
   )

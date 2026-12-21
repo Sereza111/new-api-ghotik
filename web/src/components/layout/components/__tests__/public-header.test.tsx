@@ -21,6 +21,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { PublicHeader } from '../public-header'
+import { TopNav } from '../top-nav'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -37,7 +38,68 @@ vi.mock('@/hooks/use-notifications', () => ({ useNotifications: () => ({}) }))
 vi.mock('@/hooks/use-system-config', () => ({ useSystemConfig: () => ({}) }))
 vi.mock('@/hooks/use-top-nav-links', () => ({ useTopNavLinks: () => [] }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+test('preserves the console selection and external link semantics in the shared navigation', async () => {
+  const user = userEvent.setup()
+  let resize = () => {}
+  let width = 900
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(notify: () => void) {
+        resize = notify
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      return new DOMRect(
+        0,
+        0,
+        this.dataset.slot === 'public-nav-space' ? width : 580,
+        40
+      )
+    }
+  )
+  render(
+    <TopNav
+      activeHref='/dashboard'
+      links={[
+        { title: 'Home', href: '/' },
+        { title: 'Console', href: '/dashboard' },
+        { title: 'External', href: 'https://example.org/', external: true },
+      ]}
+    />
+  )
+  const selection = () => screen.getByRole('link', { current: 'page' })
+  expect(selection()).toHaveAttribute('href', '/dashboard')
+  expect(selection()).toHaveClass('vl-public-link')
+  width = 200
+  act(() => resize())
+  await user.click(
+    screen.getByRole('button', { name: 'Toggle navigation menu' })
+  )
+  const drawer = within(await screen.findByRole('dialog'))
+  expect(drawer.getByRole('link', { current: 'page' })).toHaveAttribute(
+    'href',
+    '/dashboard'
+  )
+  expect(drawer.getByRole('link', { name: 'External' })).toHaveAttribute(
+    'rel',
+    'noopener noreferrer'
+  )
+  await user.keyboard('{Escape}')
+  width = 900
+  act(() => resize())
+  expect(selection()).toHaveAttribute('href', '/dashboard')
+})
 
 test('groups full labels behind a keyboard-accessible menu when the header loses room and restores them when it widens', async () => {
   const user = userEvent.setup()

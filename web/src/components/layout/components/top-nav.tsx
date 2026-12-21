@@ -16,115 +16,189 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { Menu } from 'lucide-react'
-import { useMemo } from 'react'
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import '@/styles/public-header.css'
 
 import { Button } from '@/components/ui/button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
 import type { TopNavLink } from '../types'
 
 type TopNavProps = React.HTMLAttributes<HTMLElement> & {
   links: TopNavLink[]
+  activeHref?: string
+  isAuthenticated?: boolean
+  showAuthButtons?: boolean
+  onRequireAuth?: (link: TopNavLink) => void
 }
 
-/**
- * 顶部导航栏组件
- * 在大屏幕显示水平导航，在小屏幕显示下拉菜单
- */
-export function TopNav({ className, links, ...props }: TopNavProps) {
-  // 规范化链接，确保所有可选属性都有默认值
-  const normalizedLinks = useMemo(
-    () =>
-      links.map((link) => ({
-        isActive: false,
-        disabled: false,
-        external: false,
-        ...link,
-      })),
-    [links]
-  )
+/** One set of destinations and a measured fallback for both site headers. */
+export function TopNav({
+  links,
+  activeHref,
+  showAuthButtons,
+  isAuthenticated,
+  onRequireAuth,
+  className,
+  ...props
+}: TopNavProps) {
+  const { t } = useTranslation()
+  const { location } = useRouterState()
+  const pathname = location.pathname.replace(/\/$/, '') || '/'
+  const active =
+    activeHref ??
+    links.find(
+      (link) =>
+        !link.external &&
+        link.href !== '/' &&
+        pathname.startsWith(`${link.href}/`)
+    )?.href ??
+    pathname
+
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [linksFit, setLinksFit] = useState(false)
+  const navSpace = useRef<HTMLDivElement>(null)
+  const navLinksRow = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const space = navSpace.current
+    const row = navLinksRow.current
+    if (!space || !row) return
+
+    const measure = () => {
+      const required = row.getBoundingClientRect().width
+      const available = space.getBoundingClientRect().width
+      setLinksFit(required > 0 && required <= available)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(space)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [])
+
+  function renderLinks(inDrawer: boolean) {
+    return links.map((link) => {
+      const current = link.isActive ?? (!link.external && active === link.href)
+      const style = cn(
+        inDrawer
+          ? 'flex items-center gap-3 rounded-lg px-3 py-3 text-base font-medium tracking-tight'
+          : 'vl-public-link',
+        current
+          ? 'text-foreground'
+          : 'text-muted-foreground hover:text-foreground',
+        link.disabled && 'pointer-events-none opacity-50'
+      )
+      function onClick(event: MouseEvent<HTMLAnchorElement>) {
+        if (link.disabled) {
+          event.preventDefault()
+          return
+        }
+        if (inDrawer) setMenuOpen(false)
+        if (link.requiresAuth && onRequireAuth) {
+          event.preventDefault()
+          onRequireAuth(link)
+        }
+      }
+      const label = t(link.title)
+      const key = `${link.title}:${link.href}`
+      if (link.external) {
+        return (
+          <a
+            key={key}
+            href={link.href}
+            title={label}
+            target='_blank'
+            rel='noopener noreferrer'
+            aria-disabled={link.disabled}
+            tabIndex={link.disabled ? -1 : undefined}
+            className={style}
+            onClick={onClick}
+          >
+            {label}
+          </a>
+        )
+      }
+      return (
+        <Link
+          key={key}
+          to={link.href}
+          title={label}
+          disabled={link.disabled}
+          aria-current={current ? 'page' : undefined}
+          className={style}
+          onClick={onClick}
+        >
+          {label}
+        </Link>
+      )
+    })
+  }
 
   return (
-    <>
-      {/* 移动端下拉菜单 */}
-      <div className='lg:hidden'>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger
-            render={<Button size='icon' variant='outline' className='size-7' />}
-          >
-            <Menu />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side='bottom' align='start'>
-            {normalizedLinks.map(
-              ({ title, href, isActive, disabled, external }) => (
-                <DropdownMenuItem
-                  key={`${title}-${href}`}
-                  render={
-                    external ? (
-                      <a
-                        href={href}
-                        target='_blank'
-                        rel='noopener noreferrer'
-                        className={!isActive ? 'text-muted-foreground' : ''}
-                      >
-                        {title}
-                      </a>
-                    ) : (
-                      <Link
-                        to={href}
-                        className={!isActive ? 'text-muted-foreground' : ''}
-                        disabled={disabled}
-                      >
-                        {title}
-                      </Link>
-                    )
-                  }
-                />
-              )
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      {/* 桌面端水平导航 */}
-      <nav
-        className={cn(
-          'hidden items-center gap-4 font-serif lg:flex xl:gap-6',
-          className
-        )}
-        {...props}
+    <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+      <div
+        ref={navSpace}
+        data-slot='public-nav-space'
+        className='vl-public-links relative order-last flex h-10 w-9 min-w-9 items-center lg:order-none lg:w-auto'
       >
-        {normalizedLinks.map(({ title, href, isActive, disabled, external }) =>
-          external ? (
-            <a
-              key={`${title}-${href}`}
-              href={href}
-              target='_blank'
-              rel='noopener noreferrer'
-              className={`hover:text-primary text-sm font-medium transition-colors ${isActive ? 'text-primary' : 'text-muted-foreground'}`}
-            >
-              {title}
-            </a>
-          ) : (
+        <nav
+          {...props}
+          ref={navLinksRow}
+          inert={!linksFit}
+          aria-hidden={!linksFit}
+          className={cn(
+            'vl-public-link-row hidden w-max shrink-0 items-center gap-0.5 whitespace-nowrap lg:flex',
+            !linksFit && 'invisible',
+            className
+          )}
+        >
+          {renderLinks(false)}
+        </nav>
+        <SheetTrigger
+          aria-label={t('Toggle navigation menu')}
+          render={
+            <Button
+              variant='ghost'
+              size='icon'
+              className={cn(
+                'absolute end-0 size-9',
+                linksFit && !menuOpen && 'lg:hidden'
+              )}
+            />
+          }
+        >
+          <Menu aria-hidden='true' />
+        </SheetTrigger>
+      </div>
+      <SheetContent className='vl-nav-surface w-full overflow-y-auto sm:max-w-sm'>
+        <SheetTitle className='sr-only'>
+          {t('Toggle navigation menu')}
+        </SheetTitle>
+        <div className='flex min-h-full flex-col justify-between gap-5 px-8 pt-16 pb-10'>
+          <nav className='vl-public-drawer flex flex-col gap-1'>
+            {renderLinks(true)}
+          </nav>
+          {showAuthButtons && (
             <Link
-              key={`${title}-${href}`}
-              to={href}
-              disabled={disabled}
-              className={`hover:text-primary text-sm font-medium transition-colors ${isActive ? 'text-primary' : 'text-muted-foreground'}`}
+              to={isAuthenticated ? '/dashboard' : '/sign-in'}
+              onClick={() => setMenuOpen(false)}
+              className='bg-foreground text-background inline-flex h-10 items-center justify-center rounded-lg text-sm font-medium transition-opacity hover:opacity-90 active:opacity-80'
             >
-              {title}
+              {isAuthenticated ? t('Go to Dashboard') : t('Sign in')}
             </Link>
-          )
-        )}
-      </nav>
-    </>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }
