@@ -73,6 +73,10 @@ test('groups full labels behind a keyboard-accessible menu when the header loses
     />
   )
   const header = within(screen.getByRole('banner'))
+  expect(header.getByRole('link', { name: 'Главная' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
   expect(header.getByRole('link', { name: 'Состояние сервиса' })).toBeVisible()
   available = 240
   act(() => notifyResize())
@@ -82,6 +86,10 @@ test('groups full labels behind a keyboard-accessible menu when the header loses
   toggle.focus()
   await user.keyboard('{Enter}')
   const menu = await screen.findByRole('dialog')
+  expect(within(menu).getByRole('link', { name: 'Главная' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
   expect(
     within(menu).getByRole('link', { name: 'Состояние сервиса' })
   ).toHaveAttribute('href', '/service-status')

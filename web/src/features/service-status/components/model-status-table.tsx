@@ -24,14 +24,12 @@ import {
   formatLatency,
   formatThroughput,
   formatUptimePct,
-  getSuccessRateDotClass,
-  getSuccessRateTextClass,
+  getSuccessRateLevel,
+  type SuccessRateLevel,
 } from '@/features/performance-metrics/lib/format'
 import type { PerfModelSummary } from '@/features/performance-metrics/types'
 import type { PricingModel } from '@/features/pricing/types'
 import { toIntlLocale } from '@/i18n/languages'
-import { getLobeIcon } from '@/lib/lobe-icon'
-import { cn } from '@/lib/utils'
 
 import { STATUS_TIME_ZONE } from '../hourly'
 import { HourlyTimeline } from './hourly-timeline'
@@ -74,10 +72,10 @@ export function ModelStatusTable(props: ModelStatusTableProps) {
   else if (props.metricsUnavailable) idleLabel = t('Metrics unavailable')
 
   return (
-    <section className='vl-status-models overflow-hidden rounded-md border'>
-      <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3'>
+    <section className='vl-status-models'>
+      <div className='vl-status-toolbar'>
         <h2 className='text-sm font-semibold'>{t('Recent intervals')}</h2>
-        <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
+        <div className='vl-status-legend'>
           <span className='inline-flex items-center gap-1.5'>
             <i
               aria-hidden='true'
@@ -92,7 +90,7 @@ export function ModelStatusTable(props: ModelStatusTableProps) {
               className='size-2 rounded-sm'
               data-level='warning'
             />
-            {t('Degraded')}
+            {t('Limited')}
           </span>
           <span className='inline-flex items-center gap-1.5'>
             <i
@@ -110,17 +108,17 @@ export function ModelStatusTable(props: ModelStatusTableProps) {
             />
             {t('No recent traffic')}
           </span>
-          <span className='font-mono'>24 × 1h · UTC+3</span>
         </div>
+        <span className='vl-status-zone'>24 × 1h · UTC+3</span>
       </div>
       <div
-        className='vl-status-model-grid bg-muted/10 hidden border-b px-4 py-2.5 text-xs font-medium lg:grid'
+        className='vl-status-model-grid vl-status-columns vl-status-label'
         aria-hidden='true'
       >
         <span>{t('Model')}</span>
-        <span>{t('Success rate')}</span>
-        <span>{t('Average latency')}</span>
-        <span>{t('Throughput')}</span>
+        <span>{t('Success')}</span>
+        <span>{t('Latency')}</span>
+        <span>{t('Speed')}</span>
         <span>{t('Last 24 hours')}</span>
       </div>
       {props.loading ? (
@@ -149,28 +147,18 @@ function ModelStatusRow(props: {
   idleLabel: string
 }) {
   const { t } = useTranslation()
-  const modelIconKey = props.model.icon || props.model.vendor_icon
-  const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 16) : null
+  const level = props.metric
+    ? getSuccessRateLevel(props.metric.success_rate)
+    : 'unknown'
   return (
-    <div className='vl-status-model-row vl-status-model-grid grid items-center border-b px-4 py-3 last:border-b-0'>
-      <div className='flex min-w-0 items-center gap-3'>
-        <span
-          className={cn(
-            'size-2 shrink-0 rounded-full',
-            props.metric
-              ? getSuccessRateDotClass(props.metric.success_rate)
-              : 'bg-muted-foreground/35'
-          )}
-          aria-hidden='true'
-        />
-        <span className='flex size-5 shrink-0 items-center justify-center'>
-          {modelIcon}
-        </span>
+    <div className='vl-status-model-row vl-status-model-grid'>
+      <div className='flex min-w-0 items-center gap-2.5'>
+        <span className='vl-status-dot' data-level={level} aria-hidden='true' />
         <div className='min-w-0'>
-          <div className='truncate font-mono text-sm font-medium'>
+          <div className='vl-status-model-name' title={props.model.model_name}>
             {props.model.model_name}
           </div>
-          <div className='text-muted-foreground truncate text-xs'>
+          <div className='vl-status-vendor truncate'>
             {props.model.vendor_name ?? t('Configured')}
           </div>
         </div>
@@ -178,23 +166,21 @@ function ModelStatusRow(props: {
       {props.metric ? (
         <>
           <ModelMetric
-            label={t('Success rate')}
+            label={t('Success')}
             value={formatUptimePct(props.metric.success_rate)}
-            valueClassName={getSuccessRateTextClass(props.metric.success_rate)}
+            level={level}
           />
           <ModelMetric
-            label={t('Average latency')}
+            label={t('Latency')}
             value={formatLatency(props.metric.avg_latency_ms)}
           />
           <ModelMetric
-            label={t('Throughput')}
+            label={t('Speed')}
             value={formatThroughput(props.metric.avg_tps)}
           />
         </>
       ) : (
-        <div className='text-muted-foreground col-span-3 text-sm'>
-          {props.idleLabel}
-        </div>
+        <div className='vl-status-idle col-span-3'>{props.idleLabel}</div>
       )}
       <HourlyTimeline
         model={props.model.model_name}
@@ -210,21 +196,12 @@ function ModelStatusRow(props: {
 function ModelMetric(props: {
   label: string
   value: string
-  valueClassName?: string
+  level?: SuccessRateLevel
 }) {
   return (
-    <div className='flex min-w-0 flex-col gap-0.5'>
-      <span className='text-muted-foreground text-[11px] lg:sr-only'>
-        {props.label}
-      </span>
-      <span
-        className={cn(
-          'font-mono text-sm font-semibold tabular-nums',
-          props.valueClassName
-        )}
-      >
-        {props.value}
-      </span>
+    <div className='vl-status-metric'>
+      <span className='vl-status-label lg:sr-only'>{props.label}</span>
+      <span data-level={props.level}>{props.value}</span>
     </div>
   )
 }
@@ -233,10 +210,7 @@ function StatusRowsSkeleton() {
   return (
     <div className='flex flex-col gap-0'>
       {['first', 'second', 'third'].map((key) => (
-        <div
-          key={key}
-          className='vl-status-model-row vl-status-model-grid grid items-center border-b px-4 py-3'
-        >
+        <div key={key} className='vl-status-model-row vl-status-model-grid'>
           <Skeleton className='h-8 w-44 max-w-full' />
           <Skeleton className='h-5 w-16 max-w-full' />
           <Skeleton className='h-5 w-20 max-w-full' />

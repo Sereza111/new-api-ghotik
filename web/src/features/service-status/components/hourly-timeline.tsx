@@ -105,7 +105,11 @@ export function HourlyTimeline(props: TimelineProps) {
           )
         })}
       </div>
-      <div className='vl-status-hour-detail' aria-hidden='true'>
+      <div
+        className='vl-status-hour-detail'
+        aria-hidden='true'
+        data-visible={hovered !== null || selectedIndex >= 0}
+      >
         <span>{detail(hovered ?? active)}</span>
       </div>
     </div>

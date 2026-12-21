@@ -57,10 +57,6 @@ vi.mock('@/features/pricing/hooks/use-pricing-data', () => ({
   usePricingData: () => usePricingDataMock(),
 }))
 
-vi.mock('@/lib/lobe-icon', () => ({
-  getLobeIcon: () => null,
-}))
-
 describe('ServiceStatus', () => {
   beforeEach(() => {
     useStatusMock.mockReturnValue({ loading: false, error: null })
@@ -123,6 +119,7 @@ describe('ServiceStatus', () => {
   test('shows measured performance and distinguishes models without traffic', () => {
     render(<ServiceStatus />)
 
+    expect(screen.getByRole('status')).toHaveTextContent('Gateway operational')
     expect(
       screen.queryByText('All systems operational')
     ).not.toBeInTheDocument()
@@ -130,6 +127,22 @@ describe('ServiceStatus', () => {
     expect(screen.getAllByText('100.00%').length).toBeGreaterThan(0)
     expect(screen.getAllByText('20.30s').length).toBeGreaterThan(0)
     expect(screen.getAllByText('No recent traffic').length).toBeGreaterThan(1)
+  })
+
+  test('shows a pending gateway check and reports a failed check without losing the model data', () => {
+    useStatusMock.mockReturnValue({ loading: true, error: null })
+    const { rerender } = render(<ServiceStatus />)
+    expect(screen.getByRole('status')).toHaveTextContent('Checking connection')
+    expect(screen.queryByText('Gateway operational')).not.toBeInTheDocument()
+
+    useStatusMock.mockReturnValue({
+      loading: false,
+      error: new Error('offline'),
+    })
+    rerender(<ServiceStatus />)
+    expect(screen.getByRole('status')).toHaveTextContent('Gateway unavailable')
+    expect(screen.getByText('Unavailable')).toBeInTheDocument()
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
   })
 
   test('identifies the failed catalog request', () => {
@@ -165,6 +178,14 @@ describe('ServiceStatus', () => {
     fireEvent.keyDown(hours[23], { key: 'ArrowLeft' })
     expect(hours[22]).toHaveFocus()
     expect(hours[22]).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(hours[22], { key: 'Home' })
+    expect(hours[0]).toHaveFocus()
+    fireEvent.keyDown(hours[0], { key: 'End' })
+    expect(hours[23]).toHaveFocus()
+    fireEvent.pointerEnter(hours[21])
+    expect(timelines[0]).toHaveTextContent('100.00%')
+    fireEvent.pointerLeave(timelines[0])
+    expect(timelines[0]).toHaveTextContent(/· 0\.00%/)
   })
 
   test('advances the Moscow clock and changes the sky at dawn without navigation', () => {

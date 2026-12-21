@@ -61,7 +61,7 @@ export function Hero(props: HeroProps) {
           </p>
 
           <div
-            className='landing-animate-fade-up mt-8 flex flex-wrap gap-3 opacity-0'
+            className='vl-hero-actions landing-animate-fade-up mt-8 flex flex-wrap gap-3 opacity-0'
             style={{ animationDelay: '210ms' }}
           >
             <Button

@@ -16,330 +16,745 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-.vl-status-sky {
-  --vl-sky-base: #101b2c;
-  --vl-sky-glow: #4c6a93;
-  --vl-sky-glare: #8eb6da35;
-  --vl-sun-opacity: 0;
-  --vl-moon-opacity: 0.94;
-  position: relative;
+.vl-status-page {
+  --status-surface: #fff;
+  --status-text: #14252d;
+  --status-muted: #52616b;
+  --status-line: #1127341b;
+  --status-accent: #116679;
+  --status-accent-soft: #17768a;
+  --status-green: #246c41;
+  --status-amber: #97500a;
+  --status-red: #b3323b;
+  --status-idle: #dce3e8;
+  --status-pad: clamp(1rem, 2vw, 1.625rem);
+  --status-gap: clamp(0.75rem, 1.45vw, 1.25rem);
   isolation: isolate;
+  font-family: var(--vl-sans);
+  color: var(--status-text);
+}
+
+.dark .vl-status-page {
+  --status-surface: #0c0f12;
+  --status-text: #f0f3f5;
+  --status-muted: #a0aab4;
+  --status-line: #d7edff14;
+  --status-accent: #83d6e5;
+  --status-accent-soft: #67b2c2;
+  --status-green: #83d197;
+  --status-amber: #f0b354;
+  --status-red: #ff7b78;
+  --status-idle: #2a3039;
+}
+
+.vl-status-content {
+  width: min(93.75%, 75rem);
+  margin-inline: auto;
+  padding-block: clamp(5.5rem, 7.7vw, 7.125rem) 4rem;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1.5rem;
-  min-height: 12.5rem;
-  padding: clamp(1.1rem, 3.2vw, 2rem);
-  overflow: hidden;
-  border: 1px solid #7092b058;
-  border-radius: 0.625rem;
-  background-color: var(--vl-sky-base);
-  color: #f7fbff;
-  transition: background-color 1.5s ease;
+  flex-direction: column;
+  gap: var(--status-gap);
+}
+
+/* The disk continues behind the summary. Keep its lighting independent
+   from the application theme and the clock's once-per-second updates. */
+.vl-status-sky {
+  --disk-size: clamp(20rem, 33.25vw, 29rem);
+  --sky-light: 91 135 150;
+  --sky-intensity: 0.145;
+  --sun-opacity: 0;
+  --sun-offset: 0%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  position: relative;
+  min-height: calc(var(--disk-size) * 0.79 - var(--status-gap));
+}
+
+.dark .vl-status-sky {
+  --sky-light: 204 225 233;
 }
 
 .vl-status-sky[data-phase='day'] {
-  --vl-sky-base: #285d78;
-  --vl-sky-glow: #8ac2d7;
-  --vl-sky-glare: #d3f0f275;
-  --vl-sun-opacity: 1;
-  --vl-moon-opacity: 0;
+  --sky-light: 157 203 226;
+  --sky-intensity: 0.42;
+  --sun-opacity: 1;
 }
 
 .vl-status-sky[data-phase='dawn'] {
-  --vl-sky-base: #39415b;
-  --vl-sky-glow: #ba8e80;
-  --vl-sky-glare: #ffcbae74;
-  --vl-sun-opacity: 0.85;
-  --vl-moon-opacity: 0;
+  --sky-light: 239 168 126;
+  --sky-intensity: 0.36;
+  --sun-opacity: 1;
+  --sun-offset: 12%;
 }
 
 .vl-status-sky[data-phase='dusk'] {
-  --vl-sky-base: #233148;
-  --vl-sky-glow: #8e6d7f;
-  --vl-sky-glare: #edbe9f5c;
-  --vl-sun-opacity: 0.6;
-  --vl-moon-opacity: 0;
+  --sky-light: 187 133 155;
+  --sky-intensity: 0.44;
+  --sun-opacity: 1;
+  --sun-offset: 17%;
 }
 
 .vl-status-sky-scene {
   position: absolute;
-  z-index: -1;
-  inset: 0;
-  overflow: hidden;
   pointer-events: none;
-  background: radial-gradient(
-    ellipse at 68% 106%,
-    var(--vl-sky-glow),
-    transparent 66%
-  );
-  mask-image: linear-gradient(90deg, transparent 4%, #000 45%);
-}
-
-.vl-status-sky-scene::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  background: linear-gradient(90deg, transparent 59%, #09121c82 100%);
-}
-
-.vl-status-stars {
-  position: absolute;
-  inset: 0;
-  opacity: var(--vl-moon-opacity);
+  z-index: -1;
+  top: -8rem;
+  left: 50%;
+  translate: -50% 0;
+  width: 100vw;
+  height: calc(var(--disk-size) + 10rem);
+  overflow: hidden;
   background:
-    radial-gradient(circle at 30% 23%, #dae9fb 0 0.6px, transparent 1.25px),
-    radial-gradient(circle at 39% 61%, #a4cae5 0 0.65px, transparent 1.3px),
-    radial-gradient(circle at 50% 36%, #d7edff 0 0.75px, transparent 1.4px),
-    radial-gradient(circle at 61% 16%, #a4cae5 0 0.65px, transparent 1.25px),
-    radial-gradient(circle at 77% 18%, #fff 0 0.8px, transparent 1.5px),
-    radial-gradient(circle at 81% 75%, #a4cae5 0 0.65px, transparent 1.45px),
-    radial-gradient(circle at 88% 46%, #dae9fb 0 0.65px, transparent 1.2px),
-    radial-gradient(circle at 93% 20%, #cae7ff 0 0.75px, transparent 1.4px);
-  transition: opacity 1.5s ease;
+    radial-gradient(
+      ellipse 32% 71% at 49% 51%,
+      rgb(var(--sky-light) / var(--sky-intensity)),
+      transparent 87%
+    ),
+    radial-gradient(
+      ellipse 60% 65% at 50% 50%,
+      rgb(var(--sky-light) / 0.032),
+      transparent 98%
+    );
+  mask-image: linear-gradient(black 66%, transparent 98%);
 }
 
-.vl-status-orbit {
+.vl-status-sky-scene::before {
+  content: '';
   position: absolute;
-  top: 43%;
-  left: 47%;
-  width: 42%;
-  height: 45%;
-  border: 1px solid #b5d8fa24;
-  border-radius: 50%;
-  transform: rotate(-15deg);
+  inset: 0;
+  opacity: 0.065;
+  background: url('../assets/service-status-haze.webp') center / cover no-repeat;
+  mix-blend-mode: multiply;
 }
 
-.vl-status-sun,
-.vl-status-moon {
+.dark .vl-status-sky-scene::before {
+  mix-blend-mode: screen;
+  opacity: 0.035;
+}
+
+.vl-status-disc {
   position: absolute;
-  top: 46%;
-  right: 27%;
-  width: clamp(6.75rem, 12vw, 10.25rem);
-  height: auto;
+  mask-image: linear-gradient(black 77%, transparent 95%);
+  top: 8rem;
+  left: 50%;
+  translate: -50% 0;
+  width: var(--disk-size);
   aspect-ratio: 1;
   border-radius: 50%;
-  transform: translateY(-50%);
+}
+
+.vl-status-disc::before {
+  position: absolute;
+  content: '';
+  inset: -10%;
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--sky-light) / 0.55),
+    transparent
+  );
+  filter: blur(1rem);
+}
+
+.vl-status-moon,
+.vl-status-sun {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   transition:
     opacity 1.5s ease,
-    transform 1.5s ease;
+    translate 1.5s ease;
 }
 
 .vl-status-moon {
-  opacity: var(--vl-moon-opacity);
-  object-fit: cover;
-  filter: saturate(0.35) brightness(0.9)
-    drop-shadow(0 0 18px var(--vl-sky-glare));
+  opacity: calc(1 - var(--sun-opacity));
+  box-shadow: -0.5rem -0.4rem 2.75rem #d3f6ff21;
 }
 
 .vl-status-sun {
-  opacity: var(--vl-sun-opacity);
-  background: radial-gradient(
-    circle at 53% 29%,
-    #fffbed 3%,
-    #fff0cf 57%,
-    #ffc580 100%
-  );
-  box-shadow: 0 0 52px 17px var(--vl-sky-glare);
-}
-
-.vl-status-sky[data-phase='dawn'] .vl-status-sun,
-.vl-status-sky[data-phase='dusk'] .vl-status-sun {
-  transform: translateY(-10%);
+  translate: 0 var(--sun-offset);
+  opacity: var(--sun-opacity);
+  background:
+    radial-gradient(
+      circle at 42% 34%,
+      #fffef4 6%,
+      #fff6cfdb 49%,
+      #ffbf78b8 76%,
+      #d57b4f
+    ),
+    url('../assets/service-status-haze.webp') center / cover;
+  box-shadow:
+    0 0 0.9rem #ffd49a62,
+    0 0 4.5rem #fecc885c;
 }
 
 .vl-status-heading,
 .vl-status-clock {
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0.8rem;
   min-width: 0;
-  text-shadow: 0 1px 5px #090f1a;
-}
-
-.vl-status-window,
-.vl-status-clock-caption,
-.vl-status-updated {
-  color: #d4e4ee;
+  width: 54.5%;
+  min-height: 9.75rem;
+  padding: 1.35rem var(--status-pad);
+  border-radius: 0.95rem;
+  border: 1px solid var(--status-line);
+  background: color-mix(in srgb, var(--status-surface) 70%, transparent);
+  box-shadow: 0 0.5rem 1.5rem #00000005;
+  backdrop-filter: blur(16px);
   font-size: 0.8125rem;
+  color: var(--status-muted);
+  overflow-wrap: anywhere;
 }
 
-.vl-status-window {
-  margin-top: 0.5rem;
+.vl-status-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.725rem;
+  margin: 0;
+  font-weight: 700;
+  letter-spacing: -0.016em;
+  font-size: clamp(1.3rem, 2.095vw, 1.75rem);
+  line-height: 1.12;
+  color: var(--status-text);
+  text-wrap: balance;
+}
+
+.vl-status-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  flex-shrink: 0;
+  border-radius: 0.625rem;
+  color: var(--status-accent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.vl-status-gateway {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--status-accent);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.vl-status-gateway[data-ready='false'] {
+  color: var(--status-red);
+}
+
+.vl-status-gateway[aria-busy='true'] {
+  color: var(--status-muted);
+}
+
+.vl-status-gateway::before,
+.vl-status-stat:first-child .vl-status-label::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0.625rem color-mix(in srgb, currentColor 35%, transparent);
 }
 
 .vl-status-clock {
-  margin-inline-start: auto;
+  align-items: flex-end;
+  justify-self: end;
   text-align: end;
+  gap: 0.6rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .vl-status-clock-caption span {
   margin-inline-start: 0.25rem;
-  color: #b7d5e7;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.vl-status-time {
+  color: var(--status-text);
+  font-size: clamp(2rem, 3.125vw, 2.625rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
   white-space: nowrap;
 }
 
 .vl-status-updated {
-  margin-top: 0.25rem;
   font-size: 0.75rem;
 }
 
-.vl-status-updated time {
-  font-family: var(--font-mono);
+.vl-status-summary,
+.vl-status-alert,
+.vl-status-models {
+  position: relative;
+  border-radius: 1rem;
+  border: 1px solid var(--status-line);
+  background-color: var(--status-surface);
+}
+
+.vl-status-alert {
+  padding: 0.75rem var(--status-pad);
+}
+
+.vl-status-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background-color: color-mix(in srgb, var(--status-surface) 86%, transparent);
+  backdrop-filter: blur(24px);
+  box-shadow: inset 0 1px 0 #ffffff08;
+}
+
+.vl-status-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 5.25rem;
+  gap: 0.55rem;
+  padding: 1.075rem var(--status-pad);
+  overflow-wrap: anywhere;
+}
+
+.vl-status-stat:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-block: 20%;
+  inset-inline-end: 0;
+  width: 1px;
+  background: var(--status-line);
+}
+
+.vl-status-label {
+  font-size: 0.65625rem;
+  font-weight: 600;
+  color: var(--status-muted);
+  line-height: 1.35;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.vl-status-stat:first-child .vl-status-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vl-status-stat:first-child .vl-status-label::before {
+  color: var(--status-level, var(--status-muted));
+}
+
+.vl-status-stat strong {
+  font-size: clamp(1.125rem, 1.575vw, 1.375rem);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  color: var(--status-level, var(--status-text));
+}
+
+.vl-status-page [data-level='excellent'] {
+  --status-level: var(--status-accent);
+}
+.vl-status-page [data-level='good'] {
+  --status-level: var(--status-accent-soft);
+}
+.vl-status-page [data-level='warning'] {
+  --status-level: var(--status-amber);
+}
+.vl-status-page [data-level='critical'] {
+  --status-level: var(--status-red);
+}
+.vl-status-page [data-level='unknown'] {
+  --status-level: var(--status-idle);
+}
+
+.vl-status-summary :is([data-level='excellent'], [data-level='good']) strong {
+  color: var(--status-green);
+}
+
+.vl-status-summary [data-level='unknown'] strong,
+.vl-status-metric [data-level='unknown'] {
+  color: var(--status-muted);
 }
 
 .vl-status-models {
-  background: var(--background);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
 }
 
-.vl-status-summary > :nth-child(-n + 4) {
-  border-bottom: 1px solid var(--border);
-}
-
-.vl-status-summary > :nth-child(odd):not(:last-child) {
-  border-right: 1px solid var(--border);
-}
-
-.vl-status-summary > :last-child {
-  grid-column: span 2;
-  min-height: 3.5rem;
-  flex-direction: row;
+.vl-status-toolbar,
+.vl-status-legend {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  font-size: 0.75rem;
+  color: var(--status-muted);
+}
+
+.vl-status-toolbar {
+  justify-content: space-between;
+  padding: 0.875rem var(--status-pad);
+  min-height: 3.25rem;
+  gap: 0.625rem 2rem;
+}
+
+.vl-status-toolbar h2 {
+  margin-inline-end: auto;
+  color: var(--status-text);
+}
+
+.vl-status-legend {
+  gap: 0.4rem 1rem;
+}
+
+.vl-status-zone {
+  padding: 0.25rem 0.875rem;
+  font-size: 0.6875rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border-radius: 2rem;
+  white-space: nowrap;
+}
+
+.vl-status-legend i,
+.vl-status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--status-level);
 }
 
 .vl-status-model-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 0.75rem;
-  row-gap: 0.625rem;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 3.2fr) repeat(2, minmax(0, 0.98fr)) minmax(
+      0,
+      0.82fr
+    ) minmax(0, 4fr);
+  column-gap: clamp(0.75rem, 1.65vw, 1.5rem);
+  row-gap: 0.75rem;
+  padding-inline: var(--status-pad);
+  border-top: 1px solid var(--status-line);
 }
 
-.vl-status-model-row > :first-child,
+.vl-status-columns {
+  padding-block: 0.55rem;
+}
+
+.vl-status-model-row {
+  min-height: 3.625rem;
+  padding-block: 0.625rem;
+  transition: background-color 160ms ease;
+}
+
+.vl-status-model-row:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--status-accent) 4%, transparent);
+}
+
+.vl-status-model-name {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.vl-status-vendor,
+.vl-status-idle {
+  color: var(--status-muted);
+  font-size: 0.71875rem;
+}
+
+.vl-status-metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--status-text) 88%, transparent);
+}
+
+.vl-status-metric [data-level] {
+  color: var(--status-level);
+  font-weight: 650;
+}
+
 .vl-status-hourly {
-  grid-column: 1 / -1;
+  position: relative;
 }
 
 .vl-status-hour-grid {
   display: grid;
   grid-template-columns: repeat(24, minmax(0, 1fr));
   gap: 0.1875rem;
+  align-items: center;
 }
 
 .vl-status-hour-cell {
+  display: grid;
+  align-items: center;
   min-width: 0;
-  height: 1.125rem;
+  height: 1.75rem;
   padding: 0;
-  border: 1px solid #0001;
-  border-radius: 0.1875rem;
+  border: 0;
+  background: transparent;
   cursor: pointer;
-  transition: filter 120ms ease;
 }
 
-.vl-status-hour-cell[aria-current='time'] {
+.vl-status-hour-cell::before {
+  content: '';
+  height: 1rem;
+  background: var(--status-level);
+  border-radius: 0.2rem;
+  transition:
+    filter 120ms ease,
+    scale 140ms ease;
+}
+
+.vl-status-hour-cell[aria-current='time']::before {
   box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--foreground) 70%, transparent);
+    color-mix(in srgb, var(--status-text) 36%, transparent);
 }
 
 .vl-status-hour-cell:focus-visible {
-  z-index: 1;
-  outline: 2px solid var(--foreground);
+  outline: 2px solid var(--status-text);
   outline-offset: 1px;
+  border-radius: 0.25rem;
 }
 
-.vl-status-hour-cell:hover {
+.vl-status-hour-cell:is(:hover, :focus-visible)::before {
   filter: brightness(1.18);
-}
-
-.vl-status-models [data-level='excellent'] {
-  background-color: #19a977;
-}
-
-.vl-status-models [data-level='good'] {
-  background-color: #52b290;
-}
-
-.vl-status-models [data-level='warning'] {
-  background-color: #d5923d;
-}
-
-.vl-status-models [data-level='critical'] {
-  background-color: #ee5962;
-}
-
-.vl-status-models [data-level='unknown'] {
-  background-color: color-mix(
-    in srgb,
-    var(--muted-foreground) 22%,
-    var(--background)
-  );
-  background-image: repeating-linear-gradient(
-    130deg,
-    transparent 0 3px,
-    #899caa25 3px 4px
-  );
+  scale: 1 1.25;
 }
 
 .vl-status-hour-detail {
-  margin-top: 0.3rem;
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
+  color: var(--status-muted);
+  font-size: 0.6875rem;
   line-height: 1.25;
 }
 
 @media (min-width: 64rem) {
-  .vl-status-summary > :nth-child(-n + 4) {
-    border-bottom: 0;
-    border-right: 1px solid var(--border);
+  .vl-status-hour-detail {
+    position: absolute;
+    top: 100%;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease;
   }
 
-  .vl-status-summary > :last-child {
-    grid-column: auto;
-    flex-direction: column;
-    align-items: flex-start;
+  .vl-status-hour-detail[data-visible='true'] {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 63.999rem) {
+  .vl-status-legend {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .vl-status-metric .vl-status-label {
+    text-transform: none;
+    font-weight: 500;
+    letter-spacing: normal;
+  }
+
+  .vl-status-sky {
+    --disk-size: 36.5vw;
+    min-height: calc(var(--disk-size) * 0.84 - var(--status-gap));
+  }
+
+  .vl-status-heading,
+  .vl-status-clock {
+    width: 59%;
+    min-height: 8.5rem;
+    padding: 1rem;
+    gap: 0.675rem;
+  }
+
+  .vl-status-mark {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .vl-status-heading h1 {
+    font-size: clamp(1.125rem, 2.2vw, 1.375rem);
+    gap: 0.5rem;
+  }
+
+  .vl-status-summary {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .vl-status-stat {
+    grid-column: span 2;
+    min-height: 4.75rem;
+    padding-block: 0.875rem;
+  }
+
+  .vl-status-stat:nth-child(-n + 2) {
+    grid-column: span 3;
+    border-bottom: 1px solid var(--status-line);
+  }
+
+  .vl-status-stat:nth-child(2)::after {
+    display: none;
   }
 
   .vl-status-model-grid {
-    grid-template-columns: minmax(10rem, 1fr) repeat(
-        3,
-        minmax(4.5rem, 0.39fr)
-      ) minmax(16rem, 1.38fr);
-    column-gap: 1rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-block: 1rem;
+  }
+
+  .vl-status-columns {
+    display: none;
   }
 
   .vl-status-model-row > :first-child,
   .vl-status-hourly {
-    grid-column: auto;
-  }
-}
-
-@media (max-width: 39.99rem) {
-  .vl-status-sky-scene {
-    mask-image: linear-gradient(90deg, transparent, #000 70%);
-  }
-
-  .vl-status-sun,
-  .vl-status-moon {
-    top: 40%;
-    right: -1.75rem;
-  }
-
-  .vl-status-sky-scene::after {
-    background: linear-gradient(90deg, transparent 30%, #09121c72 100%);
+    grid-column: 1 / -1;
   }
 
   .vl-status-hour-grid {
     gap: 0.125rem;
   }
+
+  .vl-status-hour-cell {
+    height: 2rem;
+  }
+
+  .vl-status-hour-detail {
+    margin-top: 0.125rem;
+  }
+}
+
+@media (max-width: 47.999rem) {
+  .vl-status-content {
+    width: calc(100% - 1.75rem);
+    padding-block-start: 4.75rem;
+  }
+
+  .vl-status-sky {
+    --disk-size: clamp(13.5rem, 63vw, 18rem);
+    padding-top: calc(var(--disk-size) * 0.7);
+    align-items: stretch;
+  }
+
+  .vl-status-heading,
+  .vl-status-clock {
+    width: 100%;
+    padding: 0.875rem clamp(0.75rem, 3.25vw, 1.25rem);
+    gap: 0.45rem;
+    min-height: 6.875rem;
+    font-size: 0.71875rem;
+    background: color-mix(in srgb, var(--status-surface) 86%, transparent);
+  }
+
+  .vl-status-heading {
+    border-radius: 0.875rem 0 0 0.875rem;
+    border-inline-end: 0;
+  }
+
+  .vl-status-clock {
+    border-radius: 0 0.875rem 0.875rem 0;
+  }
+
+  .vl-status-heading h1 {
+    font-size: clamp(1rem, 3.9vw, 1.25rem);
+  }
+
+  .vl-status-mark {
+    display: none;
+  }
+
+  .vl-status-time {
+    font-size: clamp(1.375rem, 6.4vw, 1.875rem);
+  }
+
+  .vl-status-gateway,
+  .vl-status-updated {
+    font-size: 0.6875rem;
+    line-height: 1.35;
+  }
+
+  .vl-status-toolbar {
+    column-gap: 0.5rem;
+  }
+
+  .vl-status-legend {
+    gap: 0.45rem 0.875rem;
+    font-size: 0.6875rem;
+  }
+
+  .vl-status-model-grid {
+    column-gap: 0.5rem;
+  }
+
+  .vl-status-label {
+    text-transform: none;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .vl-status-stat {
+    padding: 0.8rem;
+  }
+
+  .vl-status-stat strong {
+    font-size: 1rem;
+  }
+
+  .vl-status-updated time {
+    display: block;
+  }
+
+  .vl-status-models,
+  .vl-status-summary {
+    border-radius: 0.875rem;
+  }
+}
+
+@media (max-width: 32rem) {
+  .vl-status-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vl-status-stat,
+  .vl-status-stat:nth-child(-n + 2) {
+    grid-column: auto;
+    min-height: 4.5rem;
+  }
+
+  .vl-status-stat:nth-child(4)::after {
+    display: none;
+  }
+
+  .vl-status-stat:last-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    min-height: 3rem;
+    border-top: 1px solid var(--status-line);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vl-status-sky,
-  .vl-status-stars,
   .vl-status-sun,
   .vl-status-moon,
-  .vl-status-hour-cell {
+  .vl-status-model-row,
+  .vl-status-hour-detail,
+  .vl-status-hour-cell::before {
     transition: none;
   }
 }
@@ -348,8 +763,17 @@ For commercial licensing, please contact support@quantumnous.com
   .vl-status-sky-scene {
     display: none;
   }
-
-  .vl-status-hour-cell[aria-current='time'] {
+  .vl-status-sky {
+    padding-top: 0;
+    min-height: auto;
+  }
+  .vl-status-hour-cell::before {
+    border: 1px solid ButtonText;
+  }
+  .vl-status-hour-cell[data-observed='false']::before {
+    border-style: dotted;
+  }
+  .vl-status-hour-cell[aria-current='time']::before {
     border-color: Highlight;
   }
 }

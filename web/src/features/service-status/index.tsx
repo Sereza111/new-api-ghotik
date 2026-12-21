@@ -94,75 +94,81 @@ export function ServiceStatus() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <PageTransition className='mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-24 pb-14 sm:px-6 lg:px-8'>
-        <StatusSky snapshotTime={snapshotTime} />
-        {(pricingQuery.error || metricsQuery.error) && (
-          <div className='flex flex-wrap gap-2' role='status'>
-            {pricingQuery.error && (
-              <Badge variant='warning'>
-                {t('Failed to fetch the catalog')}
-              </Badge>
-            )}
-            {metricsQuery.error && (
-              <Badge variant='warning'>{t('Metrics unavailable')}</Badge>
-            )}
-          </div>
-        )}
-
-        <StatusSummary
-          gatewayReady={gatewayReady}
-          gatewayLoading={statusQuery.loading}
-          metricsLoading={metricsQuery.isLoading}
-          catalogLoading={pricingQuery.isLoading}
-          metricModelCount={metrics.length}
-          catalogModelCount={pricingQuery.models.length}
-          averageSuccess={averageSuccess}
-          averageLatency={averageLatency}
-          averageTps={averageTps}
-        />
-
-        <ModelStatusTable
-          models={pricingQuery.models}
-          metricsByModel={metricsByModel}
-          hours={hours}
-          hasSnapshot={Boolean(metricsQuery.data)}
-          metricsUnavailable={Boolean(metricsQuery.error)}
-          loading={pricingQuery.isLoading}
-        />
-
-        {monitors.length > 0 ? (
-          <section className='overflow-hidden rounded-md border'>
-            <div className='bg-muted/20 border-b px-4 py-3'>
-              <h2 className='text-sm font-semibold'>{t('Uptime')}</h2>
+      <PageTransition className='vl-status-page'>
+        <main className='vl-status-content'>
+          <StatusSky
+            snapshotTime={snapshotTime}
+            gatewayReady={gatewayReady}
+            gatewayLoading={statusQuery.loading}
+          />
+          {(pricingQuery.error || metricsQuery.error) && (
+            <div className='vl-status-alert flex flex-wrap gap-2' role='status'>
+              {pricingQuery.error && (
+                <Badge variant='warning'>
+                  {t('Failed to fetch the catalog')}
+                </Badge>
+              )}
+              {metricsQuery.error && (
+                <Badge variant='warning'>{t('Metrics unavailable')}</Badge>
+              )}
             </div>
-            {monitors.map((monitor) => (
-              <div
-                key={`${monitor.group ?? 'default'}:${monitor.name}`}
-                className='flex items-center justify-between gap-4 border-b px-4 py-3 last:border-b-0'
-              >
-                <div className='min-w-0'>
-                  <div className='truncate text-sm font-medium'>
-                    {monitor.name}
-                  </div>
-                  {monitor.group && (
-                    <div className='text-muted-foreground text-xs'>
-                      {monitor.group}
-                    </div>
-                  )}
-                </div>
-                <span className='font-mono text-sm tabular-nums'>
-                  {formatUptimePct(monitor.uptime * 100)}
-                </span>
+          )}
+
+          <StatusSummary
+            gatewayReady={gatewayReady}
+            gatewayLoading={statusQuery.loading}
+            metricsLoading={metricsQuery.isLoading}
+            catalogLoading={pricingQuery.isLoading}
+            metricModelCount={metrics.length}
+            catalogModelCount={pricingQuery.models.length}
+            averageSuccess={averageSuccess}
+            averageLatency={averageLatency}
+            averageTps={averageTps}
+          />
+
+          <ModelStatusTable
+            models={pricingQuery.models}
+            metricsByModel={metricsByModel}
+            hours={hours}
+            hasSnapshot={Boolean(metricsQuery.data)}
+            metricsUnavailable={Boolean(metricsQuery.error)}
+            loading={pricingQuery.isLoading}
+          />
+
+          {monitors.length > 0 ? (
+            <section className='overflow-hidden rounded-md border'>
+              <div className='bg-muted/20 border-b px-4 py-3'>
+                <h2 className='text-sm font-semibold'>{t('Uptime')}</h2>
               </div>
-            ))}
-          </section>
-        ) : (
-          !uptimeQuery.isLoading && (
-            <p className='text-muted-foreground text-xs'>
-              {t('Historical uptime monitoring is not configured yet.')}
-            </p>
-          )
-        )}
+              {monitors.map((monitor) => (
+                <div
+                  key={`${monitor.group ?? 'default'}:${monitor.name}`}
+                  className='flex items-center justify-between gap-4 border-b px-4 py-3 last:border-b-0'
+                >
+                  <div className='min-w-0'>
+                    <div className='truncate text-sm font-medium'>
+                      {monitor.name}
+                    </div>
+                    {monitor.group && (
+                      <div className='text-muted-foreground text-xs'>
+                        {monitor.group}
+                      </div>
+                    )}
+                  </div>
+                  <span className='font-mono text-sm tabular-nums'>
+                    {formatUptimePct(monitor.uptime * 100)}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ) : (
+            !uptimeQuery.isLoading && (
+              <p className='text-muted-foreground text-xs'>
+                {t('Historical uptime monitoring is not configured yet.')}
+              </p>
+            )
+          )}
+        </main>
       </PageTransition>
     </PublicLayout>
   )

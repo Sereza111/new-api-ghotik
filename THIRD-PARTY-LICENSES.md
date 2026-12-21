@@ -8,9 +8,11 @@ Transitive dependencies should be audited before a final external release.
 
 ## Media assets
 
-`web/public/service-status-moon.webp` is a cropped and resized rendering of
-frame 0329 from *Moon Phase and Libration, 2025*, by Ernie Wright, NASA's
-Scientific Visualization Studio. [Source visualization](https://svs.gsfc.nasa.gov/5415/).
+`web/public/service-status-moon.webp` is a custom shaded render of the LROC
+WAC color mosaic and LOLA elevation data from NASA's
+[CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/).
+Credit: NASA's Scientific Visualization Studio, Ernie Wright, NASA/GSFC,
+Arizona State University and MIT. Relief and lighting are artistic.
 
 ## Dependency Inventory
 

@@ -28,6 +28,8 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import '@/styles/public-header.css'
+
 import { Dialog } from '@/components/dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { NotificationPopover } from '@/components/notification-popover'
@@ -110,7 +112,7 @@ export function PublicHeader(props: PublicHeaderProps) {
   const dynamicLinks = useTopNavLinks()
   const notifications = useNotifications()
   const routerState = useRouterState()
-  const pathname = routerState.location.pathname
+  const pathname = routerState.location.pathname.replace(/\/$/, '') || '/'
 
   const user = auth.user
   const isAuthenticated = !!user
@@ -131,7 +133,7 @@ export function PublicHeader(props: PublicHeaderProps) {
   let authContent = (
     <Button
       size='sm'
-      className='h-8 rounded-lg px-3.5 text-xs font-medium'
+      className='vl-public-signin h-8 rounded-lg px-3.5 text-xs font-medium'
       render={<Link to='/sign-in' />}
     >
       {t('Sign in')}
@@ -228,25 +230,14 @@ export function PublicHeader(props: PublicHeaderProps) {
   return (
     <>
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <header className='vl-public-surface pointer-events-none fixed inset-x-0 top-0 z-50'>
-          <div
-            className={cn(
-              'pointer-events-auto mx-auto transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
-              scrolled
-                ? 'max-w-[52rem] px-3 pt-3'
-                : 'max-w-7xl px-4 pt-0 md:px-6'
-            )}
-          >
-            <nav
-              className={cn(
-                'flex items-center justify-between gap-2 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                scrolled
-                  ? 'bg-background/60 ring-border/50 h-12 rounded-2xl pr-1.5 pl-4 shadow-[0_2px_16px_-6px_rgba(0,0,0,0.08),0_0_0_0.5px_rgba(0,0,0,0.02)] ring-[0.5px] backdrop-blur-2xl dark:shadow-[0_2px_16px_-6px_rgba(0,0,0,0.4)]'
-                  : 'h-16 px-2'
-              )}
-            >
+        <header
+          className='vl-public-surface vl-public-header pointer-events-none fixed inset-x-0 top-0 z-50'
+          data-scrolled={scrolled}
+        >
+          <div className='vl-public-wrap pointer-events-auto mx-auto'>
+            <nav className='vl-public-bar'>
               {/* Logo */}
-              <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1 lg:min-w-36'>
+              <div className='vl-public-brand @container/system-brand flex min-w-0 flex-1 items-center gap-1'>
                 {customLogo || customSiteName ? (
                   <Link
                     to={homeUrl}
@@ -275,14 +266,14 @@ export function PublicHeader(props: PublicHeaderProps) {
               <div
                 ref={navSpace}
                 data-slot='public-nav-space'
-                className='relative order-last flex h-10 w-9 min-w-9 items-center lg:order-none lg:w-auto'
+                className='vl-public-links relative order-last flex h-10 w-9 min-w-9 items-center lg:order-none lg:w-auto'
               >
                 <div
                   ref={navLinksRow}
                   inert={!linksFit}
                   aria-hidden={!linksFit}
                   className={cn(
-                    'hidden w-max shrink-0 items-center gap-0.5 whitespace-nowrap lg:flex',
+                    'vl-public-link-row hidden w-max shrink-0 items-center gap-0.5 whitespace-nowrap lg:flex',
                     !linksFit && 'invisible'
                   )}
                 >
@@ -300,7 +291,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                           tabIndex={link.disabled ? -1 : undefined}
                           onClick={(event) => handleNavLinkClick(event, link)}
                           className={cn(
-                            'text-muted-foreground hover:text-foreground shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200',
+                            'vl-public-link text-muted-foreground hover:text-foreground',
                             link.disabled && 'pointer-events-none opacity-50'
                           )}
                         >
@@ -314,9 +305,10 @@ export function PublicHeader(props: PublicHeaderProps) {
                         to={link.href}
                         title={t(link.title)}
                         disabled={link.disabled}
+                        aria-current={isActive ? 'page' : undefined}
                         onClick={(event) => handleNavLinkClick(event, link)}
                         className={cn(
-                          'shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200',
+                          'vl-public-link',
                           isActive
                             ? 'text-foreground'
                             : 'text-muted-foreground hover:text-foreground',
@@ -345,14 +337,8 @@ export function PublicHeader(props: PublicHeaderProps) {
                 </SheetTrigger>
               </div>
 
-              <div className='hidden shrink-0 items-center gap-0.5 lg:flex'>
-                {(showLanguageSwitcher ||
-                  showThemeSwitch ||
-                  showNotifications) && (
-                  <div className='bg-border/40 mx-2 h-4 w-px' />
-                )}
-
-                {showLanguageSwitcher && <LanguageSwitcher />}
+              <div className='vl-public-actions flex shrink-0 items-center'>
+                {showLanguageSwitcher && <LanguageSwitcher showCode />}
                 {showThemeSwitch && <ThemeSwitch />}
                 {showNotifications && (
                   <NotificationPopover
@@ -367,20 +353,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                   />
                 )}
 
-                {showAuthButtons && (
-                  <>
-                    <div className='bg-border/40 mx-1 h-4 w-px' />
-                    {authContent}
-                  </>
-                )}
-              </div>
-
-              {/* Mobile actions */}
-              <div className='flex shrink-0 items-center gap-2 lg:hidden'>
-                {showThemeSwitch && <ThemeSwitch />}
-                {showAuthButtons && !loading && isAuthenticated && (
-                  <ProfileDropdown />
-                )}
+                {showAuthButtons && authContent}
               </div>
             </nav>
           </div>
@@ -391,11 +364,11 @@ export function PublicHeader(props: PublicHeaderProps) {
             {t('Toggle navigation menu')}
           </SheetTitle>
           <div className='flex min-h-full flex-col justify-between gap-5 px-8 pt-16 pb-10'>
-            <nav className='flex flex-col gap-1'>
+            <nav className='vl-public-drawer flex flex-col gap-1'>
               {links.map((link) => {
                 const isActive = pathname === link.href
                 const linkClassName = cn(
-                  'flex items-center gap-3 py-3 text-base font-medium tracking-tight',
+                  'flex items-center gap-3 rounded-lg px-3 py-3 text-base font-medium tracking-tight',
                   isActive ? 'text-foreground' : 'text-muted-foreground',
                   link.disabled && 'pointer-events-none opacity-50'
                 )
@@ -420,6 +393,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                     key={`${link.title}:${link.href}`}
                     to={link.href}
                     disabled={link.disabled}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={(event) => handleNavLinkClick(event, link, true)}
                     className={linkClassName}
                   >

@@ -24,7 +24,29 @@ import { toIntlLocale } from '@/i18n/languages'
 
 import { getStatusPhase, STATUS_TIME_ZONE } from '../hourly'
 
-export function StatusSky(props: { snapshotTime: number | undefined }) {
+type StatusSkyProps = {
+  snapshotTime: number | undefined
+  gatewayReady: boolean
+  gatewayLoading: boolean
+}
+
+const skyScene = (
+  <div className='vl-status-sky-scene' aria-hidden='true'>
+    <div className='vl-status-disc'>
+      <div className='vl-status-sun' />
+      <img
+        className='vl-status-moon'
+        src='/service-status-moon.webp?v=2'
+        alt=''
+        width={928}
+        height={928}
+        decoding='async'
+      />
+    </div>
+  </div>
+)
+
+export function StatusSky(props: StatusSkyProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [now, setNow] = useState(Date.now)
@@ -59,30 +81,30 @@ export function StatusSky(props: { snapshotTime: number | undefined }) {
     }
   }, [])
 
+  let gateway = props.gatewayReady
+    ? t('Gateway operational')
+    : t('Gateway unavailable')
+  if (props.gatewayLoading) gateway = t('Checking connection')
+
   return (
     <header className='vl-status-sky' data-phase={getStatusPhase(now)}>
-      <div className='vl-status-sky-scene' aria-hidden='true'>
-        <div className='vl-status-stars' />
-        <div className='vl-status-orbit' />
-        <div className='vl-status-sun' />
-        <img
-          className='vl-status-moon'
-          src='/service-status-moon.webp'
-          alt=''
-          width={398}
-          height={400}
-          decoding='async'
-        />
-      </div>
+      {skyScene}
       <div className='vl-status-heading'>
-        <h1 className='flex items-center gap-3 font-serif text-3xl font-semibold sm:text-4xl'>
-          <Activity
-            className='size-6 shrink-0 text-[#9cd3e9]'
-            aria-hidden='true'
-          />
+        <h1>
+          <span className='vl-status-mark' aria-hidden='true'>
+            <Activity className='size-5' strokeWidth={1.6} />
+          </span>
           {t('Service Status')}
         </h1>
         <p className='vl-status-window'>{t('Last 24 hours')}</p>
+        <p
+          className='vl-status-gateway'
+          role='status'
+          aria-busy={props.gatewayLoading}
+          data-ready={props.gatewayReady}
+        >
+          {gateway}
+        </p>
       </div>
       <div className='vl-status-clock'>
         <div className='vl-status-clock-caption'>
@@ -91,7 +113,7 @@ export function StatusSky(props: { snapshotTime: number | undefined }) {
         <time
           aria-label={t('Current time')}
           dateTime={new Date(now).toISOString()}
-          className='font-mono text-3xl font-semibold tabular-nums sm:text-4xl'
+          className='vl-status-time'
         >
           {clock.format(now)}
         </time>
