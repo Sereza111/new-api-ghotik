@@ -42,6 +42,68 @@ type Adaptor struct {
 	ResponseFormat string
 }
 
+// normalizeOpenAIResponsesAudioInput converts the Chat Completions audio-part
+// shape into the data-URL shape expected by the OpenAI Responses API. New API
+// accepts both routes, but the Responses endpoint requires audio_url on the
+// input_audio item even when the source is inline base64 audio.
+func normalizeOpenAIResponsesAudioInput(input json.RawMessage) (json.RawMessage, error) {
+	if len(input) == 0 {
+		return input, nil
+	}
+
+	var value any
+	if err := json.Unmarshal(input, &value); err != nil {
+		return nil, err
+	}
+
+	changed := false
+	var visit func(any)
+	visit = func(current any) {
+		switch typed := current.(type) {
+		case []any:
+			for _, item := range typed {
+				visit(item)
+			}
+		case map[string]any:
+			if typed["type"] == "input_audio" {
+				if _, alreadyNormalized := typed["audio_url"]; !alreadyNormalized {
+					if audio, ok := typed["input_audio"].(map[string]any); ok {
+						data, _ := audio["data"].(string)
+						if strings.TrimSpace(data) == "" {
+							data, _ = audio["url"].(string)
+						}
+						if strings.TrimSpace(data) != "" {
+							url := data
+							if !strings.HasPrefix(data, "data:") &&
+								!strings.HasPrefix(data, "http://") &&
+								!strings.HasPrefix(data, "https://") {
+								format, _ := audio["format"].(string)
+								format = strings.TrimSpace(strings.TrimPrefix(format, "audio/"))
+								if format == "" {
+									format = "wav"
+								}
+								url = "data:audio/" + format + ";base64," + data
+							}
+							typed["audio_url"] = url
+							delete(typed, "input_audio")
+							changed = true
+						}
+					}
+				}
+			}
+			for _, item := range typed {
+				visit(item)
+			}
+		}
+	}
+	visit(value)
+
+	if !changed {
+		return input, nil
+	}
+	return json.Marshal(value)
+}
+
 func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.GeminiChatRequest) (any, error) {
 	result, err := service.ConvertRequest(c, info, types.RelayFormatOpenAI, request)
 	if err != nil {
@@ -736,6 +798,12 @@ func detectImageMimeType(filename string) string {
 }
 
 func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.OpenAIResponsesRequest) (any, error) {
+	normalizedInput, err := normalizeOpenAIResponsesAudioInput(request.Input)
+	if err != nil {
+		return nil, fmt.Errorf("normalize Responses audio input: %w", err)
+	}
+	request.Input = normalizedInput
+
 	//  转换模型推理力度后缀
 	effort, originModel := reasoning.ParseOpenAIReasoningEffortFromModelSuffix(request.Model)
 	preserveSuffix := model_setting.ShouldPreserveThinkingSuffix(request.Model) || (info != nil && model_setting.ShouldPreserveThinkingSuffix(info.OriginModelName))
