@@ -354,10 +354,16 @@ function buildEmbeddingSample(lang: Lang, ctx: SampleContext): string {
 function buildImageSample(lang: Lang, ctx: SampleContext): string {
   const url = `${ctx.baseUrl}${ctx.endpointPath}`
   const prompt = 'A serene koi pond at sunset, ukiyo-e style.'
+  const includeSize = !ctx.modelName.startsWith('grok-imagine-image')
 
   if (lang === 'curl') {
     const body = JSON.stringify(
-      { model: ctx.modelName, prompt, size: '1024x1024', n: 1 },
+      {
+        model: ctx.modelName,
+        prompt,
+        ...(includeSize ? { size: '1024x1024' } : {}),
+        n: 1,
+      },
       null,
       2
     )
@@ -377,7 +383,7 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
       'response = client.images.generate(',
       `    model="${ctx.modelName}",`,
       `    prompt="${prompt}",`,
-      `    size="1024x1024",`,
+      ...(includeSize ? ['    size="1024x1024",'] : []),
       `    n=1,`,
       ')',
       '',
@@ -396,7 +402,7 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
       `const response = await client.images.generate({`,
       `  model: '${ctx.modelName}',`,
       `  prompt: '${prompt}',`,
-      `  size: '1024x1024',`,
+      ...(includeSize ? ["  size: '1024x1024',"] : []),
       `  n: 1,`,
       `})`,
       '',
@@ -413,13 +419,150 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
     `  body: JSON.stringify({`,
     `    model: '${ctx.modelName}',`,
     `    prompt: '${prompt}',`,
-    `    size: '1024x1024',`,
+    ...(includeSize ? ["    size: '1024x1024',"] : []),
     `    n: 1,`,
     `  }),`,
     `})`,
     '',
     `const data = await response.json()`,
     `console.log(data.data[0].url)`,
+  ].join('\n')
+}
+
+function buildSpeechSample(lang: Lang, ctx: SampleContext): string {
+  const url = `${ctx.baseUrl}${ctx.endpointPath}`
+  const voice = ctx.modelName === 'grok-voice' ? 'eve' : 'alloy'
+  const input = 'Hello. This is an API test.'
+  const body = JSON.stringify({
+    model: ctx.modelName,
+    input,
+    voice,
+    response_format: 'mp3',
+  })
+
+  if (lang === 'curl') {
+    return [
+      `curl -fsS '${url}' \\`,
+      `  -H "Authorization: Bearer $${ctx.apiKeyEnv}" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -d '${body}' -o speech.mp3`,
+    ].join('\n')
+  }
+  if (lang === 'python') {
+    return [
+      'import os',
+      'from openai import OpenAI',
+      '',
+      `client = OpenAI(base_url="${ctx.baseUrl}/v1", api_key=os.environ["${ctx.apiKeyEnv}"])`,
+      'with client.audio.speech.with_streaming_response.create(',
+      `    model="${ctx.modelName}", input="${input}", voice="${voice}", response_format="mp3"`,
+      ') as response:',
+      '    response.stream_to_file("speech.mp3")',
+    ].join('\n')
+  }
+  return [
+    "import { writeFile } from 'node:fs/promises'",
+    '',
+    `const response = await fetch('${url}', {`,
+    "  method: 'POST',",
+    '  headers: {',
+    `    Authorization: 'Bearer ' + process.env.${ctx.apiKeyEnv},`,
+    "    'Content-Type': 'application/json',",
+    '  },',
+    `  body: JSON.stringify(${body}),`,
+    '})',
+    'if (!response.ok) throw new Error(await response.text())',
+    "await writeFile('speech.mp3', Buffer.from(await response.arrayBuffer()))",
+  ].join('\n')
+}
+
+function buildVideoSample(lang: Lang, ctx: SampleContext): string {
+  const url = `${ctx.baseUrl}${ctx.endpointPath}`
+  const body = JSON.stringify({
+    model: ctx.modelName,
+    prompt: 'Clouds drift over a mountain lake.',
+  })
+
+  if (lang === 'curl') {
+    return [
+      `url='${url}'`,
+      `auth="Authorization: Bearer $${ctx.apiKeyEnv}"`,
+      'id=$(curl -fsS "$url" -H "$auth" \\',
+      "  -H 'Content-Type: application/json' \\",
+      `  -d '${body}' | jq -er '.id') || exit 1`,
+      '',
+      'for ((attempt = 0; attempt < 120; attempt++)); do',
+      '  job=$(curl -fsS "$url/$id" -H "$auth") || exit 1',
+      '  case $(jq -r .status <<< "$job") in',
+      '    completed) curl -fsS "$url/$id/content" -H "$auth" -o video.mp4; exit $? ;;',
+      '    failed|cancelled|expired) echo "$job" >&2; exit 1 ;;',
+      '  esac',
+      '  sleep 5',
+      'done',
+      'echo "Video is still processing" >&2',
+      'exit 1',
+    ].join('\n')
+  }
+  if (lang === 'python') {
+    return [
+      'import os',
+      'from pathlib import Path',
+      'from time import sleep',
+      'import requests',
+      '',
+      `url = "${url}"`,
+      'session = requests.Session()',
+      `session.headers["Authorization"] = "Bearer " + os.environ["${ctx.apiKeyEnv}"]`,
+      `response = session.post(url, json=${body}, timeout=60)`,
+      'response.raise_for_status()',
+      'video_url = url + "/" + response.json()["id"]',
+      '',
+      'for _ in range(120):',
+      '    poll = session.get(video_url, timeout=30)',
+      '    poll.raise_for_status()',
+      '    job = poll.json()',
+      '    if job["status"] == "completed":',
+      '        content = session.get(video_url + "/content", timeout=60)',
+      '        content.raise_for_status()',
+      '        Path("video.mp4").write_bytes(content.content)',
+      '        break',
+      '    if job["status"] in ("failed", "cancelled", "expired"):',
+      '        raise RuntimeError(job)',
+      '    sleep(5)',
+      'else:',
+      '    raise TimeoutError("Video is still processing")',
+    ].join('\n')
+  }
+  return [
+    "import { writeFile } from 'node:fs/promises'",
+    "import { setTimeout as delay } from 'node:timers/promises'",
+    '',
+    `const url = '${url}'`,
+    `const headers = { Authorization: 'Bearer ' + process.env.${ctx.apiKeyEnv} }`,
+    'const response = await fetch(url, {',
+    "  method: 'POST',",
+    "  headers: { ...headers, 'Content-Type': 'application/json' },",
+    `  body: JSON.stringify(${body}),`,
+    '})',
+    'if (!response.ok) throw new Error(await response.text())',
+    "const videoUrl = url + '/' + (await response.json()).id",
+    '',
+    'for (let attempt = 0; attempt < 120; attempt++) {',
+    '  const poll = await fetch(videoUrl, { headers })',
+    '  if (!poll.ok) throw new Error(await poll.text())',
+    '  const job = await poll.json()',
+    "  if (job.status === 'completed') {",
+    "    const content = await fetch(videoUrl + '/content', { headers })",
+    '    if (!content.ok) throw new Error(await content.text())',
+    "    await writeFile('video.mp4', Buffer.from(await content.arrayBuffer()))",
+    '    break',
+    '  }',
+    "  if (['failed', 'cancelled', 'expired'].includes(job.status)) {",
+    '    throw new Error(JSON.stringify(job))',
+    '  }',
+    "  if (attempt === 119) throw new Error('Video is still processing')",
+    '  await delay(5000)',
+    '}',
   ].join('\n')
 }
 
@@ -433,6 +576,9 @@ function buildSample(
   if (endpointType === 'embeddings' || endpointType === 'jina-rerank')
     return buildEmbeddingSample(lang, ctx)
   if (endpointType === 'image-generation') return buildImageSample(lang, ctx)
+  if (endpointType === 'openai-video') return buildVideoSample(lang, ctx)
+  if (endpointType === 'openai-audio-speech')
+    return buildSpeechSample(lang, ctx)
   return buildChatSample(lang, ctx)
 }
 

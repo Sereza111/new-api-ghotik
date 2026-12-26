@@ -647,6 +647,10 @@ function PriceSection(props: {
   const { t, i18n } = useTranslation()
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
+  const speechByCharacters = props.model.model_name === 'grok-voice'
+  const inputUnit = speechByCharacters
+    ? t('{{unit}} characters', { unit: tokenUnitLabel })
+    : tokenUnitLabel
   const baseGroupKey = '_base'
   const baseGroupRatioMap = { [baseGroupKey]: 1 }
   const currency = useSystemConfigStore((state) => state.config.currency)
@@ -769,7 +773,7 @@ function PriceSection(props: {
               const unitLabel = taskUsageUnitLabel(
                 entry,
                 i18n.language,
-                unitLabelKey ? t(unitLabelKey) : tokenUnitLabel
+                unitLabelKey ? t(unitLabelKey) : inputUnit
               )
               return (
                 <div
@@ -804,7 +808,7 @@ function PriceSection(props: {
                 const unitLabel = taskUsageUnitLabel(
                   entry,
                   i18n.language,
-                  unitLabelKey ? t(unitLabelKey) : tokenUnitLabel
+                  unitLabelKey ? t(unitLabelKey) : inputUnit
                 )
                 return (
                   <div
@@ -876,7 +880,7 @@ function PriceSection(props: {
         baseGroupRatioMap
       )}
       <span className='text-muted-foreground/40 ml-1 text-xs font-normal'>
-        / {tokenUnitLabel}
+        / {inputUnit}
       </span>
     </>
   )
@@ -1064,6 +1068,10 @@ function ProviderGroupPricingSection(
 
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
+  const speechByCharacters = props.model.model_name === 'grok-voice'
+  const inputUnit = speechByCharacters
+    ? t('{{unit}} characters', { unit: tokenUnitLabel })
+    : tokenUnitLabel
 
   const extraPriceTypes = useMemo(() => {
     const types: { label: string; type: PriceType }[] = []
@@ -1260,9 +1268,9 @@ function ProviderGroupPricingSection(
                         unitLabelKey ? t(unitLabelKey) : ''
                       )
                       if (!unitLabel && hasRequestPrice) {
-                        unitLabel = t('{{unit}} tokens', {
-                          unit: tokenUnitLabel,
-                        })
+                        unitLabel = speechByCharacters
+                          ? inputUnit
+                          : t('{{unit}} tokens', { unit: tokenUnitLabel })
                       }
                       const fieldLabel =
                         fieldEntry.labelKind === 'schema' ? (
@@ -1338,7 +1346,13 @@ function ProviderGroupPricingSection(
               (tier) => 'unitPrices' in tier || tier.billingUnit === 'request'
             )
               ? t('Prices shown per usage unit')
-              : t('Prices shown per {{unit}} tokens', { unit: tokenUnitLabel })}
+              : speechByCharacters
+                ? t('Prices shown per {{unit}} characters', {
+                    unit: tokenUnitLabel,
+                  })
+                : t('Prices shown per {{unit}} tokens', {
+                    unit: tokenUnitLabel,
+                  })}
           </p>
         </div>
       </section>
@@ -1441,7 +1455,11 @@ function ProviderGroupPricingSection(
       <div className='-mx-4 sm:mx-0'>
         {isTokenBased && (
           <p className='text-muted-foreground/40 mt-1.5 px-4 text-[10px] sm:px-0'>
-            {t('Prices shown per {{unit}} tokens', { unit: tokenUnitLabel })}
+            {speechByCharacters
+              ? t('Prices shown per {{unit}} characters', {
+                  unit: tokenUnitLabel,
+                })
+              : t('Prices shown per {{unit}} tokens', { unit: tokenUnitLabel })}
           </p>
         )}
       </div>

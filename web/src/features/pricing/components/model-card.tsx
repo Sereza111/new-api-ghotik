@@ -69,6 +69,10 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const showRechargePrice = props.showRechargePrice ?? false
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
+  const inputUnit =
+    props.model.model_name === 'grok-voice'
+      ? t('{{unit}} characters', { unit: tokenUnitLabel })
+      : tokenUnitLabel
   const tags = parseTags(props.model.tags)
   const groups = props.model.enable_groups || []
   const endpoints = props.model.supported_endpoint_types || []
@@ -147,7 +151,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
               const unitLabel = taskUsageUnitLabel(
                 entry,
                 i18n.language,
-                unitLabelKey ? t(unitLabelKey) : tokenUnitLabel
+                unitLabelKey ? t(unitLabelKey) : inputUnit
               )
               let label: ReactNode = null
               if (entry.labelKind !== 'schema') {
@@ -263,7 +267,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             currentPrices={[currentPrice]}
             referencePrices={referencePrice ? [referencePrice] : undefined}
             discountPercent={discountPercent}
-            unit={`/ ${tokenUnitLabel}`}
+            unit={`/ ${inputUnit}`}
           />
         </div>
       )

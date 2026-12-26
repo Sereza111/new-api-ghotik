@@ -67,6 +67,9 @@ export function ModelPriceCell(props: {
   const options = props.options ?? {};
   const tokenUnit = options.tokenUnit ?? DEFAULT_TOKEN_UNIT;
   const tokenUnitLabel = tokenUnit === "K" ? "1K" : "1M";
+  const inputUnit = props.model.model_name === "grok-voice"
+    ? t("{{unit}} characters", { unit: tokenUnitLabel })
+    : t("{{unit}} tokens", { unit: tokenUnitLabel });
   const billingTime = useBillingTime(props.model.billing_expr);
   const dynamicGroupRatio = getDynamicDisplayGroupRatio(
     props.model,
@@ -104,10 +107,7 @@ export function ModelPriceCell(props: {
   const unconfiguredCaption = dynamic?.hasUnconfiguredProviders
     ? t("Not configured for some providers")
     : "";
-  let caption = t("{{currency}} / {{unit}} tokens", {
-    currency: currencyLabel,
-    unit: tokenUnitLabel,
-  });
+  let caption = `${currencyLabel} / ${inputUnit}`;
 
   if (dynamic) {
     if (dynamic.isSpecialExpression) {
@@ -168,7 +168,7 @@ export function ModelPriceCell(props: {
         ),
       );
       const comparisonCaption = [
-        `/ ${tokenUnitLabel} tokens`,
+        `/ ${inputUnit}`,
         dynamic.isTimePricing ? t("Current period price") : null,
         providerCaption || null,
         unconfiguredCaption || null,
@@ -208,7 +208,7 @@ export function ModelPriceCell(props: {
         );
         let suffix = unitLabel ? `/${unitLabel}` : "";
         if (hasRequestPrice && entry.unit === "token") {
-          suffix = `/${t("{{unit}} tokens", { unit: tokenUnitLabel })}`;
+          suffix = `/${inputUnit}`;
         }
         return {
           label:
@@ -312,7 +312,7 @@ export function ModelPriceCell(props: {
             usdExchangeRate: options.usdExchangeRate,
             selectedGroup: options.selectedGroup,
           })}
-          unit={`/ ${tokenUnitLabel} tokens`}
+          unit={`/ ${inputUnit}`}
         />
       );
     }

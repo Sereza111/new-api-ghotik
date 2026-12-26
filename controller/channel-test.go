@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/relay"
+	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -51,6 +53,19 @@ func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) s
 		return string(constant.EndpointTypeOpenAIResponse)
 	}
 	return normalized
+}
+
+func grokChannelTestEndpoint(channel *model.Channel, modelName string) string {
+	if channel.Type != constant.ChannelTypeXai {
+		return ""
+	}
+	for _, endpoint := range common.GetEndpointTypesByChannelType(channel.Type, modelName) {
+		switch endpoint {
+		case constant.EndpointTypeImageGeneration, constant.EndpointTypeOpenAIVideo, constant.EndpointTypeOpenAIAudioSpeech:
+			return string(endpoint)
+		}
+	}
+	return ""
 }
 
 func resolveChannelTestUserID(c *gin.Context) (int, error) {
@@ -94,22 +109,23 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 
-	testModel = strings.TrimSpace(testModel)
-	if testModel == "" {
-		if channel.TestModel != nil && *channel.TestModel != "" {
-			testModel = strings.TrimSpace(*channel.TestModel)
-		} else {
-			models := channel.GetModels()
-			if len(models) > 0 {
-				testModel = strings.TrimSpace(models[0])
-			}
-			if testModel == "" {
-				testModel = "gpt-4o-mini"
-			}
-		}
-	}
+	testModel = channelTestModel(channel, testModel)
 
 	endpointType = normalizeChannelTestEndpoint(channel, endpointType)
+	grokMediaEndpoint := grokChannelTestEndpoint(channel, testModel)
+	if endpointType == "" {
+		endpointType = grokMediaEndpoint
+	}
+	videoProbe := endpointType == string(constant.EndpointTypeOpenAIVideo) &&
+		grokMediaEndpoint == endpointType
+	if endpointType == string(constant.EndpointTypeOpenAIVideo) && !videoProbe {
+		err := errors.New("video generation test is not supported for this channel and model")
+		return testResult{localErr: err}
+	}
+	if videoProbe || endpointType == string(constant.EndpointTypeOpenAIAudioSpeech) ||
+		grokMediaEndpoint == string(constant.EndpointTypeImageGeneration) && endpointType == grokMediaEndpoint {
+		isStream = false
+	}
 
 	requestPath := "/v1/chat/completions"
 
@@ -117,6 +133,9 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	if endpointType != "" {
 		if endpointInfo, ok := common.GetDefaultEndpointInfo(constant.EndpointType(endpointType)); ok {
 			requestPath = endpointInfo.Path
+		}
+		if videoProbe {
+			requestPath = "/v1/videos/generations"
 		}
 	} else {
 		// 如果没有指定端点类型，使用原有的自动检测逻辑
@@ -200,6 +219,10 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 			relayFormat = types.RelayFormatRerank
 		case constant.EndpointTypeImageGeneration:
 			relayFormat = types.RelayFormatOpenAIImage
+		case constant.EndpointTypeOpenAIAudioSpeech:
+			relayFormat = types.RelayFormatOpenAIAudio
+		case constant.EndpointTypeOpenAIVideo:
+			relayFormat = types.RelayFormatTask
 		case constant.EndpointTypeEmbeddings:
 			relayFormat = types.RelayFormatEmbedding
 		default:
@@ -231,7 +254,10 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 	}
 
-	request := buildTestRequest(testModel, endpointType, channel, isStream)
+	var request dto.Request
+	if !videoProbe {
+		request = buildTestRequest(testModel, endpointType, channel, isStream)
+	}
 
 	info, err := relaycommon.GenRelayInfo(c, relayFormat, request, nil)
 
@@ -245,6 +271,20 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 
 	info.IsChannelTest = true
 	info.InitChannelMeta(c)
+
+	if videoProbe {
+		apiType, _ := common.ChannelType2APIType(channel.Type)
+		adaptor := relay.GetAdaptor(apiType)
+		if adaptor == nil {
+			return testResult{context: c, localErr: errors.New("xAI adapter unavailable")}
+		}
+		if err := helper.ModelMappedHelper(c, info, nil); err != nil {
+			return testResult{context: c, localErr: err}
+		}
+		adaptor.Init(info)
+		err := runNativeGrokVideoProbe(c, info, adaptor)
+		return testResult{context: c, localErr: err}
+	}
 
 	err = attachTestBillingRequestInput(info, request)
 	if err != nil {
@@ -310,8 +350,12 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	adaptor.Init(info)
 
 	var convertedRequest any
+	var convertedAudio io.Reader
 	// 根据 RelayMode 选择正确的转换函数
 	switch info.RelayMode {
+	case relayconstant.RelayModeAudioSpeech:
+		audioReq := request.(*dto.AudioRequest)
+		convertedAudio, err = adaptor.ConvertAudioRequest(c, info, *audioReq)
 	case relayconstant.RelayModeEmbeddings:
 		// Embedding 请求 - request 已经是正确的类型
 		if embeddingReq, ok := request.(*dto.EmbeddingRequest); ok {
@@ -399,7 +443,12 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 			newAPIError: types.NewError(err, types.ErrorCodeConvertRequestFailed),
 		}
 	}
-	jsonData, err := common.Marshal(convertedRequest)
+	var jsonData []byte
+	if convertedAudio != nil {
+		jsonData, err = io.ReadAll(convertedAudio)
+	} else {
+		jsonData, err = common.Marshal(convertedRequest)
+	}
 	if err != nil {
 		return testResult{
 			context:     c,
@@ -499,6 +548,15 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 			newAPIError: types.NewOpenAIError(bodyErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError),
 		}
 	}
+	if !isStream && (grokMediaEndpoint != "" || endpointType == string(constant.EndpointTypeOpenAIAudioSpeech)) {
+		if mediaErr := validateChannelTestMediaResponse(info.RelayMode, result.Header.Get("Content-Type"), respBody); mediaErr != nil {
+			return testResult{
+				context:     c,
+				localErr:    mediaErr,
+				newAPIError: types.NewOpenAIError(mediaErr, types.ErrorCodeBadResponseBody, http.StatusBadGateway),
+			}
+		}
+	}
 	info.SetEstimatePromptTokens(usage.PromptTokens)
 
 	quota, tieredResult := settleTestQuota(info, priceData, usage)
@@ -519,7 +577,12 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		Group:            info.UsingGroup,
 		Other:            other,
 	})
-	common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	switch info.RelayMode {
+	case relayconstant.RelayModeAudioSpeech, relayconstant.RelayModeImagesGenerations:
+		common.SysLog(common.LogText("testing channel #%d, media response: %d bytes", channel.Id, len(respBody)))
+	default:
+		common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
+	}
 	return testResult{
 		context:     c,
 		localErr:    nil,
@@ -669,6 +732,162 @@ func validateTestResponseBody(respBody []byte, isStream bool) error {
 	return nil
 }
 
+func validateChannelTestMediaResponse(relayMode int, contentType string, body []byte) error {
+	switch relayMode {
+	case relayconstant.RelayModeAudioSpeech:
+		if !strings.HasPrefix(contentType, "audio/") || len(body) == 0 {
+			return errors.New("speech test returned no audio")
+		}
+	case relayconstant.RelayModeImagesGenerations:
+		data := gjson.GetBytes(body, "data")
+		hasImage := func(image gjson.Result) bool {
+			return image.Get("url").String() != "" || image.Get("b64_json").String() != ""
+		}
+		if data.IsObject() && hasImage(data) {
+			return nil
+		}
+		for _, image := range data.Array() {
+			if hasImage(image) {
+				return nil
+			}
+		}
+		return errors.New("image generation test returned no image")
+	}
+	return nil
+}
+
+func channelTestModel(channel *model.Channel, requested string) string {
+	if requested = strings.TrimSpace(requested); requested != "" {
+		return requested
+	}
+	if channel.TestModel != nil && strings.TrimSpace(*channel.TestModel) != "" {
+		return strings.TrimSpace(*channel.TestModel)
+	}
+	models := channel.GetModels()
+	if len(models) > 0 && strings.TrimSpace(models[0]) != "" {
+		return strings.TrimSpace(models[0])
+	}
+	return "gpt-4o-mini"
+}
+
+// Grok media tests create billable upstream work. A background heartbeat
+// always uses text, if the selected xAI channel has a text model.
+func automaticChannelTestModel(channel *model.Channel) string {
+	model := channelTestModel(channel, "")
+	if grokChannelTestEndpoint(channel, model) == "" {
+		return model
+	}
+	for _, candidate := range channel.GetModels() {
+		candidate = strings.TrimSpace(candidate)
+		if candidate != "" && grokChannelTestEndpoint(channel, candidate) == "" {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// Query the xAI-compatible native video API on the same selected channel and
+// credential throughout. The manual test succeeds only if rendering finishes
+// and the provider returns a video URL.
+func runNativeGrokVideoProbe(c *gin.Context, info *relaycommon.RelayInfo, adaptor relaychannel.Adaptor) error {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
+	defer cancel()
+	body, err := common.Marshal(map[string]any{
+		"model": info.UpstreamModelName, "prompt": "A yellow ball rolls slowly across a white table.",
+		"duration": 6, "resolution": "720p",
+	})
+	if err != nil {
+		return err
+	}
+	accepted, err := requestNativeGrokVideoProbe(ctx, c, info, adaptor, http.MethodPost, "/v1/videos/generations", body)
+	if err != nil {
+		return err
+	}
+	requestID := gjson.GetBytes(accepted, "request_id").String()
+	if requestID == "" {
+		requestID = gjson.GetBytes(accepted, "id").String()
+	}
+	if requestID == "" || len(requestID) > 128 || strings.IndexFunc(requestID, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_'
+	}) >= 0 {
+		return errors.New("video generation returned no valid request ID")
+	}
+
+	statusPath := "/v1/videos/" + requestID
+	for {
+		statusBody, err := requestNativeGrokVideoProbe(ctx, c, info, adaptor, http.MethodGet, statusPath, nil)
+		if err != nil {
+			return err
+		}
+		status := gjson.GetBytes(statusBody, "status").String()
+		switch status {
+		case "done", "completed":
+			content := gjson.GetBytes(statusBody, "video.url").String()
+			// Sub2API can replace the provider's media URL with a local path.
+			if content == statusPath+"/content" {
+				return nil
+			}
+			videoURL, err := url.Parse(content)
+			if err != nil || videoURL.Host == "" || (videoURL.Scheme != "http" && videoURL.Scheme != "https") {
+				return errors.New("video generation completed without a video URL")
+			}
+			return nil
+		case "queued", "pending", "in_progress", "processing":
+		case "":
+			if len(statusBody) != 0 {
+				return errors.New("video generation test response is missing its status")
+			}
+		default:
+			return errors.New("video generation failed or returned an unknown status")
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("video generation did not complete within the channel test: %w", ctx.Err())
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func requestNativeGrokVideoProbe(ctx context.Context, c *gin.Context, info *relaycommon.RelayInfo, adaptor relaychannel.Adaptor, method, path string, payload []byte) ([]byte, error) {
+	info.RequestURLPath = path
+	upstream, err := adaptor.GetRequestURL(info)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, upstream, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	if err := adaptor.SetupRequestHeader(c, &req.Header, info); err != nil {
+		return nil, err
+	}
+	if err := relaychannel.ApplyHeaderOverride(info, c, req); err != nil {
+		return nil, err
+	}
+	resp, err := relaychannel.DoRequest(c, req, info)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("video generation test upstream returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) == 0 && method == http.MethodGet && resp.StatusCode == http.StatusAccepted {
+		return nil, nil
+	}
+	if !gjson.ValidBytes(body) {
+		return nil, errors.New("video generation test upstream returned invalid JSON")
+	}
+	if err := validateTestResponseBody(body, false); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
 func shouldUseStreamForAutomaticChannelTest(channel *model.Channel) bool {
 	return channel != nil && channel.Type == constant.ChannelTypeCodex
 }
@@ -704,6 +923,9 @@ func detectErrorMessageFromJSONBytes(jsonBytes []byte) string {
 
 func buildTestRequest(model string, endpointType string, channel *model.Channel, isStream bool) dto.Request {
 	testResponsesInput := json.RawMessage(`[{"role":"user","content":"hi"}]`)
+	if endpointType == "" && common.IsImageGenerationModel(model) {
+		endpointType = string(constant.EndpointTypeImageGeneration)
+	}
 
 	// 根据端点类型构建不同的测试请求
 	if endpointType != "" {
@@ -715,12 +937,23 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 				Input: []any{"hello world"},
 			}
 		case constant.EndpointTypeImageGeneration:
-			// 返回 ImageRequest
-			return &dto.ImageRequest{
+			req := &dto.ImageRequest{
 				Model:  model,
 				Prompt: "a cute cat",
 				N:      lo.ToPtr(uint(1)),
 				Size:   "1024x1024",
+			}
+			if strings.HasPrefix(model, "grok-imagine-image") {
+				req.Size = ""
+			}
+			return req
+		case constant.EndpointTypeOpenAIAudioSpeech:
+			return &dto.AudioRequest{
+				Model:          model,
+				Input:          "Hello.",
+				Voice:          "Ara",
+				Language:       json.RawMessage(`"en"`),
+				ResponseFormat: "mp3",
 			}
 		case constant.EndpointTypeJinaRerank:
 			// 返回 RerankRequest
@@ -787,15 +1020,6 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 	}
 
 	// 自动检测逻辑（保持原有行为）
-	if common.IsImageGenerationModel(model) {
-		return &dto.ImageRequest{
-			Model:  model,
-			Prompt: "a cute cat",
-			N:      lo.ToPtr(uint(1)),
-			Size:   "1024x1024",
-		}
-	}
-
 	if strings.Contains(strings.ToLower(model), "rerank") {
 		return &dto.RerankRequest{
 			Model:     model,
@@ -932,9 +1156,13 @@ type channelTestSummary struct {
 
 func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, testUserID int, allowDisable bool, disableThreshold int64) channelTestSummary {
 	summary := channelTestSummary{}
+	testModel := automaticChannelTestModel(channel)
+	if testModel == "" {
+		return summary
+	}
 	isChannelEnabled := channel.Status == common.ChannelStatusEnabled
 	tik := time.Now()
-	result := testChannel(ctx, channel, testUserID, "", "", shouldUseStreamForAutomaticChannelTest(channel))
+	result := testChannel(ctx, channel, testUserID, testModel, "", shouldUseStreamForAutomaticChannelTest(channel))
 	milliseconds := time.Since(tik).Milliseconds()
 	if ctx.Err() != nil {
 		return summary

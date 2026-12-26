@@ -74,7 +74,7 @@ export const meta = {
     en: "xAI Grok Imagine video generation (text-to-video, image-to-video, reference-to-video, video editing, and video extension)",
     zh: "xAI Grok Imagine 视频生成（文生视频、图生视频、参考生视频、视频编辑、视频延长）",
   },
-  version: "1.2.0",
+  version: "1.2.1",
   author: { name: "QuantumNous" },
   channelTypes: [48], // xAI-type channels serve the video API with the same key
   baseUrl: "https://api.x.ai",
@@ -438,6 +438,11 @@ export const native = {
     if (data && typeof data.status === "string" && !(task.status === "FAILURE" && data.status === "pending")) {
       const output = Object.assign({}, data);
       delete output.request_id;
+      if (videoURL(data).startsWith("/v1/videos/")) {
+        const artifact = ctx.artifacts && ctx.artifacts.video;
+        const url = (artifact && artifact.url) || "/v1/videos/" + encodeURIComponent(task.task_id) + "/content";
+        output.video = Object.assign({}, data.video, { url: url });
+      }
       return output.status === "pending" ? { __status: 202, __body: output } : output;
     }
     if (task.status === "FAILURE") return { status: "failed", error: { code: "internal_error", message: task.fail_reason || "video generation failed" } };
@@ -679,6 +684,13 @@ export function buildContentRequest(ctx) {
   if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
   const url = videoURL(ctx.data);
   if (!url) throw new Error("artifact_not_found");
+  // Sub2API replaces the signed CDN URL with its own authenticated content
+  // route. Bind that route to this task and the configured channel origin.
+  const proxy = /^\/v1\/videos\/([^/]+)\/content$/.exec(url);
+  if (proxy && decodeURIComponent(proxy[1]) === ctx.upstreamTaskId) {
+    const path = "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content";
+    return { url: ctx.baseUrl + path, method: "GET", headers: { Authorization: "Bearer " + ctx.apiKey } };
+  }
   return { url: url, method: ctx.clientRequest.method, credentialless: true };
 }
 

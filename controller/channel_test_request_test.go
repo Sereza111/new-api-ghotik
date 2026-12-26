@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/ali"
 	"github.com/QuantumNous/new-api/relay/channel/cloudflare"
 	"github.com/QuantumNous/new-api/relay/channel/openai"
+	"github.com/QuantumNous/new-api/relay/channel/xai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -24,6 +25,84 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGrokChannelMediaTestRequests(t *testing.T) {
+	channel := &model.Channel{Type: constant.ChannelTypeXai}
+	image := "grok-imagine-image-2.0"
+	speech := "grok-voice"
+	imageEndpoint := grokChannelTestEndpoint(channel, image)
+	require.Equal(t, string(constant.EndpointTypeImageGeneration), imageEndpoint)
+	imageRequest := buildTestRequest(image, imageEndpoint, channel, false)
+	wire, err := common.Marshal(imageRequest)
+	require.NoError(t, err)
+	assert.NotContains(t, string(wire), `"size"`)
+
+	speechEndpoint := grokChannelTestEndpoint(channel, speech)
+	require.Equal(t, string(constant.EndpointTypeOpenAIAudioSpeech), speechEndpoint)
+	audioRequest, ok := buildTestRequest(speech, speechEndpoint, channel, false).(*dto.AudioRequest)
+	require.True(t, ok)
+	assert.Equal(t, "Ara", audioRequest.Voice)
+	assert.NotEmpty(t, audioRequest.Input)
+	assert.NoError(t, validateChannelTestMediaResponse(relayconstant.RelayModeAudioSpeech, "audio/mpeg", []byte("sample")))
+	assert.Error(t, validateChannelTestMediaResponse(relayconstant.RelayModeAudioSpeech, "application/json", []byte("{}")))
+	assert.Error(t, validateChannelTestMediaResponse(relayconstant.RelayModeImagesGenerations, "application/json", []byte(`{"choices":[]}`)))
+	assert.NoError(t, validateChannelTestMediaResponse(relayconstant.RelayModeImagesGenerations, "application/json", []byte(`{"data":[{"url":"https://example.test/output.png"}]}`)))
+}
+
+func TestGrokMediaDoesNotRunDuringAutomaticChannelTests(t *testing.T) {
+	channel := &model.Channel{Type: constant.ChannelTypeXai, Models: "grok-imagine-video-1.5,grok-imagine-image-2.0,grok-voice"}
+	assert.Empty(t, automaticChannelTestModel(channel))
+	channel.Models += ",grok-4.7"
+	assert.Equal(t, "grok-4.7", automaticChannelTestModel(channel))
+}
+
+func TestNativeGrokVideoTestChecksForCompletedVideo(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status string
+		ok     bool
+	}{
+		{"ready", `{"status":"done","video":{"url":"https://example.test/video.mp4"}}`, true},
+		{"ready on Sub2API", `{"status":"done","video":{"url":"/v1/videos/video-123/content"}}`, true},
+		{"no video", `{"status":"done","video":{}}`, false},
+		{"failed", `{"status":"failed"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "Bearer channel-key", r.Header.Get("Authorization"))
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "POST /v1/videos/generations":
+					body, err := io.ReadAll(r.Body)
+					assert.NoError(t, err)
+					assert.JSONEq(t, `{"model":"grok-imagine-video-1.5","duration":6,"resolution":"720p","prompt":"A yellow ball rolls slowly across a white table."}`, string(body))
+					w.WriteHeader(http.StatusAccepted)
+					_, _ = io.WriteString(w, `{"request_id":"video-123"}`)
+				case "GET /v1/videos/video-123":
+					_, _ = io.WriteString(w, tc.status)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", nil)
+			c.Request.Header.Set("Content-Type", "application/json")
+			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+				ChannelType: constant.ChannelTypeXai, ChannelBaseUrl: server.URL,
+				ApiKey: "channel-key", UpstreamModelName: "grok-imagine-video-1.5",
+			}}
+			err := runNativeGrokVideoProbe(c, info, &xai.Adaptor{})
+			if tc.ok {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}
 
 func convertChatCompatibilityRequest(t *testing.T, request *dto.GeneralOpenAIRequest, channelType int, mapping map[string]string) []byte {
 	t.Helper()

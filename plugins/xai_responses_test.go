@@ -200,6 +200,50 @@ func TestXAIModeratedVideoKeepsItsCharge(t *testing.T) {
 	}
 }
 
+func TestXAIVideoContentUsesAuthenticatedSub2APIProxy(t *testing.T) {
+	const videoModel = "grok-imagine-video-1.5"
+	const gateway = "https://grok.example.test"
+	plugin := newXAIPlugin(t)
+	adaptor := taskplugin.New(plugin)
+	adaptor.Init(&relaycommon.RelayInfo{
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: gateway, ApiKey: "grok-key", UpstreamModelName: videoModel},
+		OriginModelName: videoModel,
+	})
+	task := &model.Task{
+		TaskID:      "task_public",
+		Status:      model.TaskStatusSuccess,
+		Data:        []byte(`{"status":"done","video":{"url":"/v1/videos/request-1/content","duration":8}}`),
+		Properties:  model.Properties{OriginModelName: videoModel, UpstreamModelName: videoModel},
+		PrivateData: model.TaskPrivateData{UpstreamTaskID: "request-1"},
+	}
+	artifacts, err := adaptor.ListArtifacts(task)
+	require.NoError(t, err)
+	assert.Equal(t, []channel.TaskArtifact{{Key: "video", Type: "video", MimeType: "video/mp4"}}, artifacts)
+
+	// Sub2API exposes GET only. The public proxy suppresses body output for HEAD.
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		content, err := adaptor.BuildContentRequest(t.Context(), task, "video", channel.TaskArtifactClientRequest{Method: method})
+		require.NoError(t, err)
+		assert.Equal(t, &channel.TaskContentRequest{
+			URL:     gateway + "/v1/videos/request-1/content",
+			Method:  http.MethodGet,
+			Headers: map[string]string{"Authorization": "Bearer grok-key"},
+		}, content)
+	}
+
+	view, err := service.BuildTaskPluginView(task)
+	require.NoError(t, err)
+	const publicContentURL = "https://gateway.example.test/artifacts/task_public/video"
+	value, err := callXAI(t, plugin, []string{"native", "videoStatus"},
+		map[string]any{"artifacts": map[string]any{"video": map[string]any{"url": publicContentURL}}}, view)
+	require.NoError(t, err)
+	assert.Equal(t, publicContentURL, alibabaObject(t, value["video"])["url"])
+
+	task.Data = []byte(`{"status":"done","video":{"url":"/v1/videos/different/content"}}`)
+	_, err = adaptor.BuildContentRequest(t.Context(), task, "video", channel.TaskArtifactClientRequest{Method: http.MethodGet})
+	require.Error(t, err)
+}
+
 func TestXAIVideoRequests(t *testing.T) {
 	plugin := newXAIPlugin(t)
 	referenceImages := []any{map[string]any{"url": "https://cdn.example/a.png"}, map[string]any{"url": "https://cdn.example/b.png"}}
