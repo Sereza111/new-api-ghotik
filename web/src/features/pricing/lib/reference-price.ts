@@ -73,7 +73,8 @@ export function formatReferencePrice(
 
 export function calculateDiscountPercent(
   referencePrice: number | null,
-  currentPrice: number
+  currentPrice: number,
+  fractionDigits: 0 | 1 = 0
 ): number | null {
   if (
     referencePrice == null ||
@@ -84,7 +85,8 @@ export function calculateDiscountPercent(
     return null
   }
 
-  return Math.round((1 - currentPrice / referencePrice) * 100)
+  const scale = 10 ** fractionDigits
+  return Math.round((1 - currentPrice / referencePrice) * 100 * scale) / scale
 }
 
 export function calculateReferencePriceFromDiscount(

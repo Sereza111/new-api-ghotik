@@ -1,0 +1,25 @@
+VL API model gallery
+
+Sol
+Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.
+https://sdo.gsfc.nasa.gov/data/
+Composite of AIA 171 and 304 angstrom observations from 26 December 2026.
+Color, detail, glow and corona adjusted for the gallery.
+
+Terra
+NASA, Apollo 17 crew, The Earth seen from Apollo 17, 1972.
+https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg
+Color, shadow and atmospheric glow adjusted.
+
+Luna
+VL API service status rendering with additional rim lighting. Textures from the
+CGI Moon Kit, NASA Goddard Space Flight Center / Scientific Visualization Studio.
+https://svs.gsfc.nasa.gov/4720/
+
+Astra, Grok, space background and media illustrations
+Procedural artwork for VL API with color and angle variants.
+
+OpenAI, xAI and Grok marks via the application's LobeHub Icons library.
+Trademarks belong to their respective owners.
+Inter and Manrope are distributed under their respective SIL Open Font Licenses.
+See inter-OFL.txt and manrope-OFL.txt.

@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils'
 type PriceComparisonProps = {
   currentPrices: string[]
   referencePrices?: string[]
-  discountPercent?: number | null
+  discountPercent?: number | string | null
   unit?: string
   className?: string
 }
