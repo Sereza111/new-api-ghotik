@@ -43,6 +43,38 @@ func newResponsesChatTestContext(t *testing.T, body string, isStream bool) (*gin
 	return c, recorder, resp, info
 }
 
+func TestResponsesStreamErrorPreservesBareErrorEnvelope(t *testing.T) {
+	err := responsesStreamError(&dto.ResponsesStreamResponse{
+		Type:    "error",
+		Code:    "invalid_request",
+		Message: "audio input is not supported by this model",
+		Param:   "input",
+	})
+	require.NotNil(t, err)
+	require.Equal(t, http.StatusInternalServerError, err.StatusCode)
+	got := err.ToOpenAIError()
+	assert.Equal(t, "error", got.Type)
+	assert.Equal(t, "invalid_request", got.Code)
+	assert.Equal(t, "audio input is not supported by this model", got.Message)
+	assert.Equal(t, "input", got.Param)
+}
+
+func TestResponsesStreamErrorPrefersNestedResponseError(t *testing.T) {
+	err := responsesStreamError(&dto.ResponsesStreamResponse{
+		Type: "response.failed",
+		Response: &dto.OpenAIResponsesResponse{Error: map[string]any{
+			"type":    "invalid_request_error",
+			"message": "upstream rejected the request",
+			"code":    "unsupported_feature",
+		}},
+	})
+	require.NotNil(t, err)
+	got := err.ToOpenAIError()
+	assert.Equal(t, "invalid_request_error", got.Type)
+	assert.Equal(t, "unsupported_feature", got.Code)
+	assert.Equal(t, "upstream rejected the request", got.Message)
+}
+
 func TestOaiResponsesToChatStreamHandlerConvertsSSEOrderAndUsage(t *testing.T) {
 	oldMode := gin.Mode()
 	gin.SetMode(gin.TestMode)

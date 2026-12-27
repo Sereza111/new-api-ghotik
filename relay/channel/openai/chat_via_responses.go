@@ -36,6 +36,39 @@ func resellerResponsesUsageForSettlement(info *relaycommon.RelayInfo, upstream *
 	}}
 }
 
+// responsesStreamError converts both the standard Responses error envelope
+// and the older response.failed/response.error envelope into one relay error.
+// Some upstreams emit a bare {"type":"error"} event, so relying only on a
+// nested response.error object loses the useful message and can make the
+// retry layer treat a terminal failure as a transport failure.
+func responsesStreamError(streamResp *dto.ResponsesStreamResponse) *types.NewAPIError {
+	if streamResp == nil {
+		return types.NewOpenAIError(fmt.Errorf("responses stream error"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
+	}
+	if streamResp.Response != nil {
+		if oaiErr := streamResp.Response.GetOpenAIError(); oaiErr != nil && (oaiErr.Type != "" || oaiErr.Message != "") {
+			return types.WithOpenAIError(*oaiErr, http.StatusInternalServerError)
+		}
+	}
+	message := strings.TrimSpace(streamResp.Message)
+	if message == "" {
+		message = fmt.Sprintf("responses stream error: %s", strings.TrimSpace(streamResp.Type))
+	}
+	openAIError := types.OpenAIError{
+		Message: message,
+		Type:    strings.TrimSpace(streamResp.Type),
+		Param:   streamResp.Param,
+		Code:    streamResp.Code,
+	}
+	if openAIError.Type == "" {
+		openAIError.Type = string(types.ErrorCodeBadResponse)
+	}
+	if openAIError.Code == nil || openAIError.Code == "" {
+		openAIError.Code = types.ErrorCodeBadResponse
+	}
+	return types.WithOpenAIError(openAIError, http.StatusInternalServerError)
+}
+
 func finishResellerResponsesFailure(c *gin.Context, usage *dto.Usage, apiErr *types.NewAPIError, stream bool) (*dto.Usage, *types.NewAPIError) {
 	if usage == nil {
 		return nil, apiErr
@@ -176,14 +209,8 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 					finalResponse.Status = []byte(`"incomplete"`)
 				}
 			}
-		case "response.failed", "response.error":
-			if streamResp.Response != nil {
-				if oaiErr := streamResp.Response.GetOpenAIError(); oaiErr != nil && oaiErr.Type != "" {
-					streamErr = types.WithOpenAIError(*oaiErr, http.StatusInternalServerError)
-					break
-				}
-			}
-			streamErr = types.NewOpenAIError(fmt.Errorf("responses stream error: %s", streamResp.Type), types.ErrorCodeBadResponse, http.StatusInternalServerError)
+		case "error", "response.failed", "response.error":
+			streamErr = responsesStreamError(&streamResp)
 		}
 		if streamErr != nil || finalResponse != nil {
 			break
@@ -270,6 +297,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	// failedUsage the usage it reported, if any.
 	upstreamFailed := false
 	var failedUsage *dto.Usage
+	sentClientOutput := false
 
 	if info.RelayFormat == types.RelayFormatClaude && info.ClaudeConvertInfo == nil {
 		info.ClaudeConvertInfo = &relaycommon.ClaudeConvertInfo{LastMessagesType: relaycommon.LastMessageTypeNone}
@@ -310,6 +338,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			if err := helper.ObjectData(c, &value); err != nil {
 				return writeFailed(err)
 			}
+			sentClientOutput = true
 			return true
 		case *dto.ChatCompletionsStreamResponse:
 			if value == nil || (len(value.Choices) == 0 && value.Usage == nil) {
@@ -318,11 +347,13 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			if err := helper.ObjectData(c, value); err != nil {
 				return writeFailed(err)
 			}
+			sentClientOutput = true
 			return true
 		case dto.ClaudeResponse:
 			if err := helper.ClaudeData(c, value); err != nil {
 				return writeFailed(err)
 			}
+			sentClientOutput = true
 			return true
 		case *dto.ClaudeResponse:
 			if value == nil {
@@ -331,11 +362,20 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			if err := helper.ClaudeData(c, *value); err != nil {
 				return writeFailed(err)
 			}
+			sentClientOutput = true
 			return true
 		case dto.GeminiChatResponse:
-			return sendGeminiResponse(&value)
+			ok := sendGeminiResponse(&value)
+			if ok {
+				sentClientOutput = true
+			}
+			return ok
 		case *dto.GeminiChatResponse:
-			return sendGeminiResponse(value)
+			ok := sendGeminiResponse(value)
+			if ok && value != nil {
+				sentClientOutput = true
+			}
+			return ok
 		default:
 			streamErr = types.NewOpenAIError(fmt.Errorf("unsupported converted stream response type %T", result.Value), types.ErrorCodeBadResponse, http.StatusInternalServerError)
 			return false
@@ -378,17 +418,12 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		if streamResp.Response != nil {
 			info.ObserveResponseModel(streamResp.Response.Model)
 		}
-		if streamResp.Type == "response.error" || streamResp.Type == "response.failed" {
+		if streamResp.Type == "error" || streamResp.Type == "response.error" || streamResp.Type == "response.failed" {
 			upstreamFailed = true
 			if streamResp.Response != nil {
 				failedUsage = streamResp.Response.Usage
-				if oaiErr := streamResp.Response.GetOpenAIError(); oaiErr != nil && oaiErr.Type != "" {
-					streamErr = types.WithOpenAIError(*oaiErr, http.StatusInternalServerError)
-					stopStream(sr, streamErr)
-					return
-				}
 			}
-			streamErr = types.NewOpenAIError(fmt.Errorf("responses stream error: %s", streamResp.Type), types.ErrorCodeBadResponse, http.StatusInternalServerError)
+			streamErr = responsesStreamError(&streamResp)
 			stopStream(sr, streamErr)
 			return
 		}
@@ -411,7 +446,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		return resellerUsage, nil
 	}
 	if streamErr != nil {
-		if !upstreamFailed || state.UsageText() == "" {
+		if !upstreamFailed || !sentClientOutput {
 			return nil, streamErr
 		}
 		// The upstream failed after output reached the client: bill the
