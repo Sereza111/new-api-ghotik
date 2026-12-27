@@ -455,9 +455,7 @@ func TestPrepaidPurchaseAndUsageBypassBatchUpdates(t *testing.T) {
 	stored = getTokenFromDB(t, token.Id)
 	assert.Equal(t, 500_000, stored.RemainQuota)
 	assert.Equal(t, 500_000, stored.UsedQuota)
-	batchUpdateLocks[BatchUpdateTypeTokenQuota].Lock()
-	assert.Empty(t, batchUpdateStores[BatchUpdateTypeTokenQuota])
-	batchUpdateLocks[BatchUpdateTypeTokenQuota].Unlock()
+	requireNoBatchUsage(t)
 
 	server.FastForward(time.Duration(tokenCacheFenceSeconds+1) * time.Second)
 	fresh, err := GetTokenByKey(token.Key, false)
@@ -473,9 +471,7 @@ func TestBatchWalletDebitIsVisibleBeforeResellerPurchase(t *testing.T) {
 	user := createReserveTestUser(t, 1_000)
 	require.NoError(t, DecreaseUserQuota(user.Id, 700, false))
 	assert.Equal(t, 300, getUserQuotaFromDB(t, user.Id), "wallet debit must be durable when the call returns")
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Lock()
-	assert.NotContains(t, batchUpdateStores[BatchUpdateTypeUserQuota], user.Id)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Unlock()
+	requireNoBatchUsage(t)
 	require.NoError(t, invalidateUserCache(user.Id), "simulate cache eviction after the durable debit")
 
 	token, metadata := newResellerPurchase(t, user.Id, 1)
@@ -535,9 +531,7 @@ func TestConcurrentResellerPurchasesCannotOverspendWallet(t *testing.T) {
 	var tokenCount int64
 	require.NoError(t, DB.Model(&Token{}).Where("user_id = ?", user.Id).Count(&tokenCount).Error)
 	assert.EqualValues(t, 1, tokenCount)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Lock()
-	assert.NotContains(t, batchUpdateStores[BatchUpdateTypeUserQuota], user.Id)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Unlock()
+	requireNoBatchUsage(t)
 }
 
 func TestUpdateResellerMetadataCannotRestoreStaleQuota(t *testing.T) {

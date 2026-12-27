@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
@@ -57,21 +58,25 @@ func getTokenFromDB(t *testing.T, id int) Token {
 
 func resetBatchUpdateTestState(t *testing.T) {
 	t.Helper()
-	oldBatchEnabled := common.BatchUpdateEnabled
+	old := common.BatchUpdateEnabled
 	common.BatchUpdateEnabled = false
-	for i := range BatchUpdateTypeCount {
-		batchUpdateLocks[i].Lock()
-		batchUpdateStores[i] = make(map[int]int)
-		batchUpdateLocks[i].Unlock()
-	}
-	t.Cleanup(func() {
-		common.BatchUpdateEnabled = oldBatchEnabled
-		for i := range BatchUpdateTypeCount {
-			batchUpdateLocks[i].Lock()
-			batchUpdateStores[i] = make(map[int]int)
-			batchUpdateLocks[i].Unlock()
-		}
-	})
+	reset := func() { batchUpdateMu.Lock(); defer batchUpdateMu.Unlock(); clear(batchUpdateStores) }
+	reset()
+	t.Cleanup(func() { common.BatchUpdateEnabled = old; reset() })
+}
+
+func requireNoBatchUsage(t *testing.T) {
+	t.Helper()
+	batchUpdateMu.Lock()
+	defer batchUpdateMu.Unlock()
+	assert.Empty(t, batchUpdateStores)
+}
+
+func requireBatchFlush(t *testing.T) {
+	t.Helper()
+	retry, unknown := flushBatch(context.Background())
+	require.NoError(t, retry)
+	require.NoError(t, unknown)
 }
 
 func TestTryReserveQuotaWithoutRedis(t *testing.T) {
@@ -114,9 +119,7 @@ func TestBatchWalletReserveIsDurableAndNeverQueued(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, reserved)
 	assert.Equal(t, 2, getUserQuotaFromDB(t, user.Id), "wallet reserve must be durable before returning")
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Lock()
-	assert.NotContains(t, batchUpdateStores[BatchUpdateTypeUserQuota], user.Id)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Unlock()
+	requireNoBatchUsage(t)
 
 	reserved, err = TryReserveUserQuota(user.Id, 3)
 	require.NoError(t, err)
@@ -134,7 +137,7 @@ func TestBatchWalletReserveIsDurableAndNeverQueued(t *testing.T) {
 	assert.False(t, reserved)
 	assert.Equal(t, 2, getTokenFromDB(t, token.Id).RemainQuota, "the key must be durable before a batch flush")
 
-	batchUpdate()
+	requireBatchFlush(t)
 	assert.Equal(t, 2, getUserQuotaFromDB(t, user.Id))
 	reloadedToken := getTokenFromDB(t, token.Id)
 	assert.Equal(t, 2, reloadedToken.RemainQuota)
@@ -151,27 +154,18 @@ func TestBatchUpdateAccumulatesTwoMaximumRequestCharges(t *testing.T) {
 	require.NoError(t, DecreaseUserQuota(user.Id, common.MaxQuota, false))
 
 	assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id), "wallet charges remain synchronous in batch mode")
-	batchUpdate()
+	requireBatchFlush(t)
 	assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
 }
 
 func TestBatchUpdateAccumulatorSaturatesOverflow(t *testing.T) {
 	resetBatchUpdateTestState(t)
-
-	addNewRecord(BatchUpdateTypeUserQuota, 1, math.MaxInt)
-	addNewRecord(BatchUpdateTypeUserQuota, 1, 1)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Lock()
-	assert.Equal(t, math.MaxInt, batchUpdateStores[BatchUpdateTypeUserQuota][1])
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Unlock()
-
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Lock()
-	batchUpdateStores[BatchUpdateTypeUserQuota] = make(map[int]int)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Unlock()
-	addNewRecord(BatchUpdateTypeUserQuota, 1, math.MinInt)
-	addNewRecord(BatchUpdateTypeUserQuota, 1, -1)
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Lock()
-	assert.Equal(t, math.MinInt, batchUpdateStores[BatchUpdateTypeUserQuota][1])
-	batchUpdateLocks[BatchUpdateTypeUserQuota].Unlock()
+	for _, c := range []struct{ id, initial, delta int }{{1, math.MaxInt, 1}, {2, math.MinInt, -1}} {
+		row := batchRow{id: c.id}
+		queueUsage(row, batchDelta{used: c.initial})
+		queueUsage(row, batchDelta{used: c.delta})
+		assert.Equal(t, c.initial, batchUpdateStores[row].used)
+	}
 }
 
 func TestWalletReserveUsesDatabaseWhenRedisIsUnavailable(t *testing.T) {
@@ -242,7 +236,7 @@ func TestPairedReserveUsesSQLAndInvalidatesCacheAfterCommit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, code)
 	require.NoError(t, res.Release(12))
-	batchUpdate()
+	requireBatchFlush(t)
 	assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
 	assert.Equal(t, 15, getTokenFromDB(t, key.Id).RemainQuota)
 }

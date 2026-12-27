@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -72,6 +73,7 @@ func main() {
 
 	kitutil.Debug.Store(common.DebugEnabled)
 
+	defer logger.CloseLogger()
 	defer func() {
 		err := model.CloseDB()
 		if err != nil {
@@ -104,7 +106,9 @@ func main() {
 
 		go model.SyncChannelCache(common.SyncFrequency)
 	}
-	wsmanager.StartSubscriber(context.Background())
+	background, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	wsmanager.StartSubscriber(background)
 
 	// Warm pricing after channel cache initialization so Advanced Custom
 	// endpoint inference can read cached route settings on first request.
@@ -118,7 +122,7 @@ func main() {
 	go authz.StartPolicySync(common.SyncFrequency)
 
 	// 数据看板
-	go model.UpdateQuotaData()
+	stopDashboard := model.StartQuotaDataUpdater()
 
 	if os.Getenv("CHANNEL_UPDATE_FREQUENCY") != "" {
 		frequency, err := strconv.Atoi(os.Getenv("CHANNEL_UPDATE_FREQUENCY"))
@@ -155,13 +159,14 @@ func main() {
 	// schedules and executes them. Master-only execution and the UpdateTask
 	// switch are enforced inside the runner and each handler's Enabled().
 	controller.RegisterScheduledSystemTasks()
-	service.StartSystemTaskRunner()
+	var stopBatch func(context.Context) error
 
 	if os.Getenv("BATCH_UPDATE_ENABLED") == "true" {
 		common.BatchUpdateEnabled = true
 		common.SysLog(common.LogText("batch update enabled with interval %ss", strconv.Itoa(common.BatchUpdateInterval)))
-		model.InitBatchUpdater()
+		stopBatch = model.InitBatchUpdater()
 	}
+	tasksDone := service.StartSystemTaskRunner(background)
 
 	if os.Getenv("ENABLE_PPROF") == "true" {
 		gopool.Go(func() {
@@ -202,9 +207,13 @@ func main() {
 		port = strconv.Itoa(*common.Port)
 	}
 
+	handlers := &httpAccountingDrain{handler: server}
 	srv := &http.Server{
 		Addr:    ":" + port,
-		Handler: server,
+		Handler: handlers,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, httpConnectionContextKey{}, conn)
+		},
 	}
 
 	go func() {
@@ -229,16 +238,11 @@ func main() {
 	sig := <-quit
 	common.SysLog(common.LogText("received signal: %v, shutting down...", sig))
 
-	// SSE streams may run for minutes; give them time to finish before forced exit
-	shutdownTimeout := time.Duration(common.GetEnvOrDefault("SHUTDOWN_TIMEOUT_SECONDS", 120)) * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		common.SysError(common.LogText("server forced to shutdown: %v", err))
-	}
-	// 内存中的看板数据保存入库，避免重启丢失未落库数据 (issue #5679)
-	if common.DataExportEnabled {
-		model.SaveQuotaDataCache()
+	signal.Stop(quit)
+	stopBackground()
+	timeout := time.Duration(max(1, common.GetEnvOrDefault("SHUTDOWN_TIMEOUT_SECONDS", 120))) * time.Second
+	if err := shutdownAccounting(srv, handlers, tasksDone, timeout, stopBatch, stopDashboard); err != nil {
+		common.SysError("incomplete shutdown: " + err.Error())
 	}
 	common.SysLog(common.LogText("server exited"))
 }
