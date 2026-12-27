@@ -347,7 +347,8 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	isGPT5Model := IsOpenAIGPT5Model(modelName)
 	isGPT6SolLuna := isOpenAIModelSnapshot(modelName, "gpt-6-sol") || isOpenAIModelSnapshot(modelName, "gpt-6-luna")
 	isGPT61Terra := isOpenAIModelSnapshot(modelName, "gpt-6.1-terra")
-	if !isGPT5Model && !isGPT6SolLuna && !isGPT61Terra && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") && !isOpenAIModelSnapshot(modelName, "gpt-6.1-sol") {
+	isGPT62 := isOpenAIModelSnapshot(modelName, "gpt-6.2-astra") || isOpenAIModelSnapshot(modelName, "gpt-6.2-sol")
+	if !isGPT5Model && !isGPT6SolLuna && !isGPT61Terra && !isGPT62 && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") && !isOpenAIModelSnapshot(modelName, "gpt-6.1-sol") && !isOpenAIModelSnapshot(modelName, "gpt-6.3-astra") {
 		return capabilities
 	}
 	capabilities.UseMaxCompletionTokens = true
@@ -356,14 +357,17 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	// These standard GPT-5 models default to none and support sampling only
 	// without reasoning. Named variants (pro, codex, chat-latest, etc.) do not
 	// inherit this exception. GPT-6 Sol and Luna follow the same rule. GPT-6
-	// Astra and GPT-6.1 Sol never support these parameters. GPT-6.1 Terra
-	// defaults to medium, so it keeps them only with an explicit none.
+	// Astra, GPT-6.1 Sol, GPT-6.2 Astra and GPT-6.2 Sol never support these
+	// parameters. GPT-6.1 Terra defaults to medium, so it keeps them only
+	// with an explicit none.
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.2
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.4
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-luna
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-sol
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-terra
+	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra
+	// https://developers.openai.com/api/docs/models/gpt-6.3-astra
 	supportsSampling := false
 	if reasoningEffort == "" || reasoningEffort == "none" {
 		supportsSampling = isGPT6SolLuna || (isGPT61Terra && reasoningEffort == "none")
@@ -586,6 +590,16 @@ func (m *MediaContent) GetVideoUrl() *MessageVideoUrl {
 	return nil
 }
 
+// InputAudioMimeType converts an input_audio format to a MIME type. It accepts
+// both bare formats such as "mp3" and full MIME types such as "audio/mpeg".
+func InputAudioMimeType(format string) string {
+	format = strings.ToLower(strings.TrimSpace(format))
+	if format == "" || strings.HasPrefix(format, "audio/") {
+		return format
+	}
+	return "audio/" + format
+}
+
 func (m *MediaContent) ToFileSource() types.FileSource {
 	switch m.Type {
 	case ContentTypeImageURL:
@@ -599,11 +613,7 @@ func (m *MediaContent) ToFileSource() types.FileSource {
 		if audio == nil || audio.Data == "" {
 			return nil
 		}
-		mimeType := ""
-		if audio.Format != "" {
-			mimeType = "audio/" + audio.Format
-		}
-		return types.NewFileSourceFromData(audio.Data, mimeType)
+		return types.NewFileSourceFromData(audio.Data, InputAudioMimeType(audio.Format))
 	case ContentTypeFile:
 		file := m.GetFile()
 		if file == nil || file.FileData == "" {

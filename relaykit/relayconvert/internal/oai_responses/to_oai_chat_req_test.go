@@ -7,11 +7,25 @@ import (
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestInputAudioMimeTypeInChatAndResponses(t *testing.T) {
+	for format, want := range map[string]string{"": "", " WAV ": "audio/wav", " Audio/MPEG ": "audio/mpeg"} {
+		payload := map[string]any{"data": "YWJj", "format": format}
+		chat := dto.MediaContent{Type: dto.ContentTypeInputAudio, InputAudio: payload}
+		responses := map[string]any{"type": "input_audio", "input_audio": payload}
+		for _, source := range []types.FileSource{chat.ToFileSource(), ContentPartToFileSource(responses)} {
+			require.IsType(t, &types.Base64Source{}, source)
+			assert.Equal(t, want, source.(*types.Base64Source).MimeType)
+			assert.Equal(t, "YWJj", source.GetRawData())
+		}
+	}
+}
 
 func TestResponsesRequestToChatCompletionsRequestInstructionsAndScalarInput(t *testing.T) {
 	stream := true
