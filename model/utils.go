@@ -93,11 +93,6 @@ func batchUpdate() {
 		}
 		for key, value := range store {
 			switch i {
-			case BatchUpdateTypeTokenQuota:
-				err := increaseTokenQuota(key, value)
-				if err != nil {
-					common.SysLog(common.LogText("failed to batch update token quota: %s", err.Error()))
-				}
 			case BatchUpdateTypeChannelUsedQuota:
 				updateChannelUsedQuota(key, value)
 			}

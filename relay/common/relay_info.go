@@ -133,7 +133,9 @@ type RelayInfo struct {
 	ClaudeToChatStreamState any
 	ChatToGeminiStreamState any
 	ReceivedResponseCount   int
-	FinalPreConsumedQuota   int // 最终预消耗的配额
+	RealtimeCommitUnknown   bool // prevent replay of a charge whose COMMIT was not acknowledged
+	RealtimeQuota           int  // total cost of responses observed before final settlement
+	FinalPreConsumedQuota   int  // 最终预消耗的配额
 	// TokenQuotaPreConsumed is the token-key reservation. It differs from
 	// FinalPreConsumedQuota when a raw-token key is backed by priced wallet or
 	// subscription billing.

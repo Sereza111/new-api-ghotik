@@ -102,6 +102,29 @@ func (w *responsesLifecycleWriter) FlushError() error {
 	return w.flushErr
 }
 
+func TestRealtimeUsageFinishDoesNotDoubleCount(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UsePrice: true, ChannelMeta: &relaycommon.ChannelMeta{}}
+	var tracker realtimeUsageTracker
+	tracker.local = dto.RealtimeUsage{TotalTokens: 42, InputTokens: 42}
+	usage := &dto.RealtimeUsage{TotalTokens: 9, InputTokens: 6, OutputTokens: 3}
+	event := &dto.RealtimeEvent{Type: dto.RealtimeEventTypeResponseDone, Response: &dto.RealtimeResponse{Usage: usage}}
+	require.NoError(t, tracker.observe(c, info, event, false))
+	// A terminal frame without usage must retain the estimates for this turn only.
+	tracker.local = dto.RealtimeUsage{TotalTokens: 5, InputTokens: 4, OutputTokens: 1}
+	require.NoError(t, tracker.observe(c, info, &dto.RealtimeEvent{Type: dto.RealtimeEventTypeResponseDone}, false))
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() { assert.Equal(t, 14, tracker.finish(c, info).TotalTokens) })
+	}
+	group.Wait()
+	require.NoError(t, tracker.observe(c, info, event, false))
+	total := tracker.finish(c, info)
+	assert.Equal(t, 14, total.TotalTokens)
+	assert.Equal(t, 10, total.InputTokens)
+	assert.Equal(t, 4, total.OutputTokens)
+}
+
 func TestOaiResponsesStreamHandlerCompletionLifecycle(t *testing.T) {
 	oldMode, oldTimeout := gin.Mode(), constant.StreamingTimeout
 	gin.SetMode(gin.TestMode)

@@ -1409,20 +1409,27 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 }
 
 func increaseUserQuota(id, quota, ceiling int) error {
-	result := DB.Model(&User{}).
+	if err := increaseUserQuotaTx(DB, id, quota, ceiling); err != nil {
+		return err
+	}
+	if cacheErr := invalidateUserCache(id); cacheErr != nil {
+		common.SysLog(common.LogText("failed to invalidate user quota cache after durable credit: %s", cacheErr.Error()))
+	}
+	return nil
+}
+
+func increaseUserQuotaTx(tx *gorm.DB, id, quota, ceiling int) error {
+	result := tx.Model(&User{}).
 		Where("id = ? AND quota <= ?", id, ceiling-quota).
 		Update("quota", gorm.Expr("quota + ?", quota))
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected == 1 {
-		if cacheErr := invalidateUserCache(id); cacheErr != nil {
-			common.SysLog(common.LogText("failed to invalidate user quota cache after durable credit: %s", cacheErr.Error()))
-		}
 		return nil
 	}
 	var count int64
-	if err := DB.Model(&User{}).Where("id = ?", id).Count(&count).Error; err != nil {
+	if err := tx.Model(&User{}).Where("id = ?", id).Count(&count).Error; err != nil {
 		return err
 	}
 	if count == 0 {

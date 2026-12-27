@@ -132,7 +132,7 @@ func TestBatchWalletReserveIsDurableAndNeverQueued(t *testing.T) {
 	reserved, err = TryReserveTokenQuota(token.Id, token.Key, 3, false)
 	require.NoError(t, err)
 	assert.False(t, reserved)
-	assert.Equal(t, 9, getTokenFromDB(t, token.Id).RemainQuota)
+	assert.Equal(t, 2, getTokenFromDB(t, token.Id).RemainQuota, "the key must be durable before a batch flush")
 
 	batchUpdate()
 	assert.Equal(t, 2, getUserQuotaFromDB(t, user.Id))
@@ -213,7 +213,41 @@ func TestWalletReserveIgnoresStaleRedisBalanceInNonBatchMode(t *testing.T) {
 	assert.Equal(t, 10, getUserQuotaFromDB(t, user.Id))
 }
 
-func TestTokenReserveCompensatesCacheWhenPersistenceFails(t *testing.T) {
+func TestPairedReserveUsesSQLAndInvalidatesCacheAfterCommit(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	common.BatchUpdateEnabled = true
+	useUserCacheMiniRedis(t)
+	user := createReserveTestUser(t, 100)
+	key := createReserveTestToken(t, 100)
+	require.NoError(t, DB.Model(&key).Updates(map[string]any{"user_id": user.Id, "remain_quota": 15}).Error)
+	// A stale mirror must not authorize more than the durable balance.
+	key.UserId = user.Id
+	key.RemainQuota = 100
+	_, err := cacheInitToken(key)
+	require.NoError(t, err)
+	res := NewWalletReservationWithToken(user.Id, &SettlementToken{ID: key.Id, UserID: user.Id, Key: key.Key})
+	_, err = res.Reserve(20, true)
+	require.ErrorIs(t, err, ErrTokenQuotaInsufficient)
+	assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+	assert.Zero(t, res.Held())
+	ok, err := res.Reserve(12, true)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, 88, getUserQuotaFromDB(t, user.Id))
+	assert.Equal(t, 3, getTokenFromDB(t, key.Id).RemainQuota)
+	_, err = cacheGetTokenByKey(key.Key)
+	require.Error(t, err)
+	code, err := cacheInitToken(key)
+	require.NoError(t, err)
+	assert.Zero(t, code)
+	require.NoError(t, res.Release(12))
+	batchUpdate()
+	assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+	assert.Equal(t, 15, getTokenFromDB(t, key.Id).RemainQuota)
+}
+
+func TestTokenReserveLeavesCacheUntouchedWhenPersistenceFails(t *testing.T) {
 	truncateTables(t)
 	resetBatchUpdateTestState(t)
 	useUserCacheMiniRedis(t)

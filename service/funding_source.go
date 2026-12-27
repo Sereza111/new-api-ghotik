@@ -63,13 +63,7 @@ func (w *WalletFunding) PreConsume(amount int) error {
 }
 
 func (w *WalletFunding) Settle(delta int) error {
-	if delta == 0 {
-		return nil
-	}
-	if delta > 0 {
-		return model.DecreaseUserQuota(w.userId, delta, false)
-	}
-	return w.reservation.Release(-delta)
+	return w.reservation.Settle(delta)
 }
 
 func (w *WalletFunding) Refund() error {
@@ -81,6 +75,7 @@ func (w *WalletFunding) Refund() error {
 // ---------------------------------------------------------------------------
 
 type SubscriptionFunding struct {
+	token          *model.SettlementToken
 	requestId      string
 	userId         int
 	modelName      string
@@ -98,7 +93,7 @@ func (s *SubscriptionFunding) Source() string { return BillingSourceSubscription
 
 func (s *SubscriptionFunding) PreConsume(_ int) error {
 	// amount 参数被忽略，使用内部 s.amount（已在构造时根据 preConsumedQuota 计算）
-	res, err := model.PreConsumeUserSubscription(s.requestId, s.userId, s.modelName, 0, s.amount)
+	res, err := model.PreConsumeSubscriptionWithToken(s.requestId, s.userId, s.amount, s.token)
 	if err != nil {
 		return err
 	}
@@ -118,15 +113,19 @@ func (s *SubscriptionFunding) Settle(delta int) error {
 	if delta == 0 {
 		return nil
 	}
-	return model.PostConsumeUserSubscriptionDelta(s.subscriptionId, int64(delta))
+	return model.AdjustSubscriptionQuota(s.subscriptionId, delta, s.token, false)
 }
 
 func (s *SubscriptionFunding) Refund() error {
+	return s.refundWithExtensions(0)
+}
+
+func (s *SubscriptionFunding) refundWithExtensions(extra int) error {
 	if s.preConsumed <= 0 {
 		return nil
 	}
 	err := refundWithRetry(func() error {
-		return model.RefundSubscriptionPreConsume(s.requestId)
+		return model.RefundSubscriptionWithToken(s.requestId, extra, s.token)
 	})
 	if err == nil {
 		s.preConsumed = 0
@@ -147,6 +146,9 @@ func refundWithRetry(fn func() error) error {
 			return nil
 		} else {
 			lastErr = err
+			if errors.Is(err, model.ErrSettlementCommitUnknown) {
+				return err
+			}
 		}
 		if i < maxAttempts-1 {
 			time.Sleep(time.Duration(200*(i+1)) * time.Millisecond)

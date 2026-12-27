@@ -189,12 +189,44 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 }
 
 // ---------------------------------------------------------------------------
+// VL logs money even when a reseller settles in raw tokens. For money
+// sessions a rolled back charge leaves only the original hold in SQL.
+// An ambiguous COMMIT must be reconciled, never replayed automatically.
+func settleUsageQuota(ctx *gin.Context, info *relaycommon.RelayInfo, expected, monetary int, billable bool) (int, map[string]any) {
+	var failure map[string]any
+	if err := SettleBilling(ctx, info, expected); err != nil {
+		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
+		if !usesRawTokenQuota(info) {
+			reserved := info.FinalPreConsumedQuota
+			if info.Billing != nil {
+				reserved = info.Billing.GetPreConsumedQuota()
+			}
+			unknown := errors.Is(err, model.ErrSettlementCommitUnknown)
+			failure = map[string]any{"expected_quota": expected, "pre_consumed_quota": reserved, "commit_unknown": unknown}
+			if !unknown {
+				monetary = reserved
+			}
+		}
+	}
+	if billable || monetary > 0 {
+		model.UpdateUserUsedQuotaAndRequestCount(info.UserId, monetary)
+		model.UpdateChannelUsedQuota(info.ChannelId, monetary)
+	}
+	return monetary, failure
+}
+
 // SettleBilling — 后结算辅助函数
 // ---------------------------------------------------------------------------
 
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
 func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
+	if relayInfo.RealtimeCommitUnknown {
+		return model.ErrSettlementCommitUnknown
+	}
+	if actualQuota < 0 && !usesRawTokenQuota(relayInfo) {
+		return errors.New("actual quota cannot be negative")
+	}
 	if relayInfo.Billing != nil {
 		preConsumed := relayInfo.Billing.GetPreConsumedQuota()
 		delta := actualQuota - preConsumed

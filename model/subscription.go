@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -1302,7 +1303,12 @@ func maybeResetUserSubscriptionWithPlanTx(tx *gorm.DB, sub *UserSubscription, pl
 
 // PreConsumeUserSubscription pre-consumes from any active subscription total quota.
 func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64) (*SubscriptionPreConsumeResult, error) {
-	if userId <= 0 {
+	return PreConsumeSubscriptionWithToken(requestId, userId, amount, nil)
+}
+
+// Reserve a money key only when this transaction actually creates a hold.
+func PreConsumeSubscriptionWithToken(requestId string, userId int, amount int64, token *SettlementToken) (*SubscriptionPreConsumeResult, error) {
+	if userId <= 0 || (token != nil && token.UserID != userId) {
 		return nil, errors.New("invalid userId")
 	}
 	if strings.TrimSpace(requestId) == "" {
@@ -1315,13 +1321,16 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 
 	returnValue := &SubscriptionPreConsumeResult{}
 
-	err := DB.Transaction(func(tx *gorm.DB) error {
+	err := settlementTransaction(0, token, func(tx *gorm.DB) error {
 		var existing SubscriptionPreConsumeRecord
 		query := tx.Where("request_id = ?", requestId).Limit(1).Find(&existing)
 		if query.Error != nil {
 			return query.Error
 		}
 		if query.RowsAffected > 0 {
+			if existing.UserId != userId || existing.PreConsumed != amount {
+				return errors.New("conflicting subscription reservation")
+			}
 			if existing.Status == "refunded" {
 				return errors.New("subscription pre-consume already refunded")
 			}
@@ -1373,6 +1382,9 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			if err := tx.Create(record).Error; err != nil {
 				var dup SubscriptionPreConsumeRecord
 				if err2 := tx.Where("request_id = ?", requestId).First(&dup).Error; err2 == nil {
+					if dup.UserId != userId || dup.UserSubscriptionId != sub.Id || dup.PreConsumed != amount {
+						return errors.New("conflicting subscription reservation")
+					}
 					if dup.Status == "refunded" {
 						return errors.New("subscription pre-consume already refunded")
 					}
@@ -1385,6 +1397,9 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 				}
 				return err
 			}
+			if sub.AmountUsed > math.MaxInt64-amount {
+				return errors.New("subscription usage overflow")
+			}
 			sub.AmountUsed += amount
 			if err := tx.Save(&sub).Error; err != nil {
 				return err
@@ -1394,7 +1409,7 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			returnValue.AmountTotal = sub.AmountTotal
 			returnValue.AmountUsedBefore = usedBefore
 			returnValue.AmountUsedAfter = sub.AmountUsed
-			return nil
+			return token.adjust(tx, int(amount), true)
 		}
 		return fmt.Errorf("subscription quota insufficient, need=%d", amount)
 	})
@@ -1406,10 +1421,15 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 
 // RefundSubscriptionPreConsume is idempotent and refunds pre-consumed subscription quota by requestId.
 func RefundSubscriptionPreConsume(requestId string) error {
+	return RefundSubscriptionWithToken(requestId, 0, nil)
+}
+
+// Include pre-submit extensions in the same idempotent refund as the initial hold.
+func RefundSubscriptionWithToken(requestId string, extra int, token *SettlementToken) error {
 	if strings.TrimSpace(requestId) == "" {
 		return errors.New("requestId is empty")
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
+	return settlementTransaction(0, token, func(tx *gorm.DB) error {
 		var record SubscriptionPreConsumeRecord
 		if err := lockForUpdate(tx).
 			Where("request_id = ?", requestId).First(&record).Error; err != nil {
@@ -1420,11 +1440,17 @@ func RefundSubscriptionPreConsume(requestId string) error {
 		}
 		// The usage change and refund marker must commit together. A second
 		// transaction would also wait on our own SQLite write lock.
-		if record.PreConsumed > 0 {
+		if extra < 0 || record.PreConsumed > int64(math.MaxInt-extra) || (token != nil && record.UserId != token.UserID) {
+			return errors.New("invalid subscription refund")
+		}
+		if amount := record.PreConsumed + int64(extra); amount > 0 {
 			if record.UserSubscriptionId <= 0 {
 				return errors.New("invalid userSubscriptionId")
 			}
-			if err := postConsumeUserSubscriptionDeltaTx(tx, record.UserSubscriptionId, -record.PreConsumed); err != nil {
+			if err := postConsumeUserSubscriptionDeltaTx(tx, record.UserSubscriptionId, -amount); err != nil {
+				return err
+			}
+			if err := token.adjust(tx, -int(amount), false); err != nil {
 				return err
 			}
 		}
@@ -1532,6 +1558,9 @@ func postConsumeUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, del
 	var sub UserSubscription
 	if err := lockForUpdate(tx).Where("id = ?", userSubscriptionId).First(&sub).Error; err != nil {
 		return err
+	}
+	if delta > 0 && sub.AmountUsed > math.MaxInt64-delta {
+		return errors.New("subscription usage overflow")
 	}
 	newUsed := max(sub.AmountUsed+delta, 0)
 	if sub.AmountTotal > 0 && newUsed > sub.AmountTotal {

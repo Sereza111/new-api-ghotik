@@ -69,10 +69,42 @@ func TestRefundSubscriptionPreConsumeDatabaseMatrix(t *testing.T) {
 			t.Cleanup(func() {
 				DB = previousDB
 				common.SetMainDatabaseType(previousType)
-				assert.NoError(t, db.Migrator().DropTable(&SubscriptionPreConsumeRecord{}, &UserSubscription{}))
+				assert.NoError(t, db.Migrator().DropTable(&SubscriptionPreConsumeRecord{}, &UserSubscription{}, &SubscriptionPlan{}, &Token{}))
 				assert.NoError(t, pool.Close())
 			})
-			require.NoError(t, db.AutoMigrate(&UserSubscription{}, &SubscriptionPreConsumeRecord{}))
+			require.NoError(t, db.AutoMigrate(&UserSubscription{}, &SubscriptionPreConsumeRecord{}, &SubscriptionPlan{}, &Token{}))
+			t.Run("key and extension rollback together", func(t *testing.T) {
+				plan := SubscriptionPlan{Id: 9107, Title: "matrix", PriceAmount: 1, DurationUnit: SubscriptionDurationMonth, DurationValue: 1, TotalAmount: 100}
+				seedSubscriptionResetPlan(t, &plan)
+				sub := UserSubscription{UserId: 2, PlanId: plan.Id, AmountTotal: 100, AmountUsed: 7, Status: "active", EndTime: GetDBTimestamp() + 3600}
+				seedSubscriptionResetSub(t, &sub)
+				key := Token{UserId: 2, Key: "sub-matrix", Status: common.TokenStatusEnabled, RemainQuota: 60}
+				require.NoError(t, db.Create(&key).Error)
+				token := &SettlementToken{ID: key.Id, UserID: 2, Key: key.Key}
+				check := func(n int) {
+					t.Helper()
+					assert.EqualValues(t, n+7, getSubscriptionResetSub(t, sub.Id).AmountUsed)
+					fresh := getTokenFromDB(t, key.Id)
+					assert.Equal(t, 60-n, fresh.RemainQuota)
+					assert.Equal(t, n, fresh.UsedQuota)
+				}
+				_, err := PreConsumeSubscriptionWithToken("too-much", 2, 61, token)
+				require.ErrorIs(t, err, ErrTokenQuotaInsufficient)
+				check(0)
+				for range 2 {
+					_, err = PreConsumeSubscriptionWithToken("with-extra", 2, 20, token)
+					require.NoError(t, err)
+					check(20)
+				}
+				require.ErrorIs(t, AdjustSubscriptionQuota(sub.Id, 41, token, true), ErrTokenQuotaInsufficient)
+				check(20)
+				require.NoError(t, AdjustSubscriptionQuota(sub.Id, 15, token, true))
+				check(35)
+				for range 2 {
+					require.NoError(t, RefundSubscriptionWithToken("with-extra", 15, token))
+					check(0)
+				}
+			})
 			sub := UserSubscription{UserId: 1, AmountTotal: 100, AmountUsed: 70, Status: "active"}
 			seedSubscriptionResetSub(t, &sub)
 			record := SubscriptionPreConsumeRecord{

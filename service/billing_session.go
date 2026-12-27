@@ -17,7 +17,6 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
-	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,6 +27,7 @@ import (
 // BillingSession 封装单次请求的预扣费/结算/退款生命周期。
 // 实现 relaycommon.BillingSettler 接口。
 type BillingSession struct {
+	commitErr          error // no replay when SQL may already have committed
 	relayInfo          *relaycommon.RelayInfo
 	funding            FundingSource
 	preConsumedQuota   int  // 实际预扣额度（信任用户可能为 0）
@@ -39,7 +39,7 @@ type BillingSession struct {
 	settled            bool // Settle 全部完成（资金 + 令牌）
 	refunded           bool // Refund 已调用
 	refundStarted      bool // refund lifecycle started; reserve/settle must stay closed
-	refundInFlight     bool // synchronous reseller refund is being persisted
+	refundInFlight     bool // refund is being persisted
 	tokenTargetGone    bool // ordinary raw-token key was deleted while this request was in flight
 	lang               string
 	mu                 sync.Mutex
@@ -65,6 +65,17 @@ type pendingTokenSettlement struct {
 	phase string
 }
 
+func settlementToken(info *relaycommon.RelayInfo) *model.SettlementToken {
+	if info.IsPlayground || usesRawTokenQuota(info) {
+		return nil
+	}
+	return &model.SettlementToken{ID: info.TokenId, UserID: info.UserId, Key: info.TokenKey, Unlimited: info.TokenUnlimited}
+}
+
+func tokenReserveError(err error) *types.NewAPIError {
+	return types.NewErrorWithStatusCode(err, types.ErrorCodePreConsumeTokenQuotaFailed, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+}
+
 func (s *BillingSession) tokenOperationID(phase string) string {
 	if strings.TrimSpace(s.operationID) == "" {
 		s.operationID = common.NewRequestId()
@@ -83,8 +94,35 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	if s.settled {
 		return nil
 	}
+	if s.commitErr != nil {
+		return s.commitErr
+	}
 	if s.refundStarted || s.refunded || s.refundInFlight {
 		return errors.New("billing refund has started")
+	}
+	if !usesRawTokenQuota(s.relayInfo) {
+		if actualQuota < 0 {
+			return errors.New("actual quota cannot be negative")
+		}
+		if s.settlementStarted && s.settlementTarget != actualQuota {
+			return errors.New("cannot change the quota during a settlement retry")
+		}
+		s.settlementStarted, s.settlementTarget = true, actualQuota
+		delta := actualQuota - s.preConsumedQuota
+		if delta != 0 {
+			if err := s.funding.Settle(delta); err != nil {
+				if errors.Is(err, model.ErrSettlementCommitUnknown) {
+					s.commitErr = err
+				}
+				return err
+			}
+			if s.funding.Source() == BillingSourceSubscription {
+				s.relayInfo.SubscriptionPostDelta += int64(delta)
+			}
+		}
+		s.tokenConsumed = actualQuota
+		s.fundingSettled, s.settled = true, true
+		return nil
 	}
 	isReseller := isResellerBilling(s.relayInfo)
 	tracksRaw := tracksRawTokenQuota(s.relayInfo)
@@ -176,7 +214,6 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	// allocation. Once the adjustment succeeds, retain the measured amount in
 	// tokenConsumed; this is the amount that must be credited if funding fails
 	// afterward.
-	rawTokenAdjusted := false
 	if tracksRaw && !s.relayInfo.IsPlayground && tokenDelta != 0 {
 		s.pendingSettlement = &pendingTokenSettlement{
 			from:  s.tokenConsumed,
@@ -219,59 +256,24 @@ func (s *BillingSession) Settle(actualQuota int) error {
 				s.relayInfo.UserId, s.relayInfo.TokenId, tokenDelta, tokenErr.Error()))
 			return tokenErr
 		}
-		rawTokenAdjusted = true
 		s.pendingSettlement = nil
 		s.tokenConsumed = tokenActualQuota
 		s.fullBalanceHeld = false
 		s.syncRelayInfo()
 	}
 
-	// Adjust the monetary source once. For reseller funding this is a no-op;
-	// defer its marker until the token adjustment succeeds.
+	// The raw-token ledger has already been reconciled above. Only the
+	// independently priced funding source remains.
 	if !s.fundingSettled {
 		if err := s.funding.Settle(fundingDelta); err != nil {
+			if errors.Is(err, model.ErrSettlementCommitUnknown) {
+				s.commitErr = err
+			}
 			return err
 		}
-		if !isReseller {
-			s.fundingSettled = true
-		}
+		s.fundingSettled = true
 	}
-	// 2) 调整令牌额度。 Raw finite keys were handled above; retain the
-	// historical funding-first ordering for ordinary money keys and for paths
-	// that do not have a hard raw allocation to mutate.
-	var tokenErr error
-	if !rawTokenAdjusted && !s.relayInfo.IsPlayground {
-		if isReseller {
-			if tracksRaw && tokenDelta != 0 {
-				tokenErr = model.ApplyResellerTokenQuotaAdjustment(
-					s.relayInfo.TokenId,
-					s.relayInfo.TokenKey,
-					-tokenDelta,
-					s.tokenOperationID(settlePhase),
-				)
-			}
-		} else if usesRawTokenQuota(s.relayInfo) {
-			if tracksRaw && tokenDelta != 0 {
-				tokenErr = model.ApplyTokenQuotaAdjustmentOnce(
-					s.relayInfo.TokenId,
-					s.relayInfo.TokenKey,
-					-tokenDelta,
-					s.tokenOperationID(settlePhase),
-				)
-			}
-		} else if tokenDelta > 0 {
-			tokenErr = model.DecreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, tokenDelta)
-		} else if tokenDelta < 0 {
-			tokenErr = model.IncreaseTokenQuota(s.relayInfo.TokenId, s.relayInfo.TokenKey, -tokenDelta)
-		}
-		if tokenErr != nil {
-			common.SysLog(fmt.Sprintf("error adjusting token quota after funding settlement (userId=%d, tokenId=%d, delta=%d): %s",
-				s.relayInfo.UserId, s.relayInfo.TokenId, tokenDelta, tokenErr.Error()))
-			return tokenErr
-		}
-	}
-	s.fundingSettled = true
-	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志）
+	// Subscription post-adjustment for the usage log.
 	if s.funding.Source() == BillingSourceSubscription {
 		s.relayInfo.SubscriptionPostDelta += int64(fundingDelta)
 	}
@@ -281,13 +283,11 @@ func (s *BillingSession) Settle(actualQuota int) error {
 
 // Refund 退还所有预扣费，幂等安全。
 //
-// Wallet/subscription refunds retain their historical asynchronous behavior
-// for money-denominated keys. Raw-token reservations are credited
-// synchronously and idempotently before their funding is refunded so a
-// transient or ambiguous database error cannot consume the full allocation.
+// Refund the hold before the handler returns. A detached write can be
+// lost while the HTTP server drains and closes the database.
 func (s *BillingSession) Refund(c *gin.Context) {
 	s.mu.Lock()
-	if s.settled || s.refunded || s.refundInFlight {
+	if s.settled || s.refunded || s.refundInFlight || s.commitErr != nil {
 		s.mu.Unlock()
 		return
 	}
@@ -320,10 +320,7 @@ func (s *BillingSession) Refund(c *gin.Context) {
 	s.refundStarted = true
 	isReseller := isResellerBilling(s.relayInfo)
 	isRawTokenQuota := usesRawTokenQuota(s.relayInfo)
-	if isRawTokenQuota {
-		s.refundInFlight = true
-	}
-	s.refunded = !isRawTokenQuota
+	s.refundInFlight = true
 
 	userID := s.relayInfo.UserId
 	tokenConsumed := s.tokenConsumed
@@ -402,23 +399,24 @@ func (s *BillingSession) Refund(c *gin.Context) {
 		return
 	}
 
-	gopool.Go(func() {
-		// 1) 退还资金来源
-		if err := funding.Refund(); err != nil {
-			common.SysLog(common.LogText("error refunding billing source: %s", err.Error()))
+	var refundErr error
+	if sub, ok := funding.(*SubscriptionFunding); ok {
+		refundErr = sub.refundWithExtensions(extraReserved)
+	} else {
+		refundErr = refundWithRetry(funding.Refund)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refundInFlight = false
+	if refundErr != nil {
+		if errors.Is(refundErr, model.ErrSettlementCommitUnknown) {
+			s.commitErr = refundErr
 		}
-		if extraReserved > 0 && funding.Source() == BillingSourceSubscription && subscriptionId > 0 {
-			if err := model.PostConsumeUserSubscriptionDelta(subscriptionId, -int64(extraReserved)); err != nil {
-				common.SysLog(common.LogText("error refunding subscription extra reserved quota: %s", err.Error()))
-			}
-		}
-		// 2) 退还令牌额度
-		if tokenConsumed > 0 && !isPlayground {
-			if err := model.IncreaseTokenQuota(tokenId, tokenKey, tokenConsumed); err != nil {
-				common.SysLog(common.LogText("error refunding token quota: %s", err.Error()))
-			}
-		}
-	})
+		common.SysError(fmt.Sprintf("billing refund failed (userId=%d, tokenId=%d): %v", userID, tokenId, refundErr))
+		return
+	}
+	s.refunded = true
+	s.tokenConsumed, s.extraReserved = 0, 0
 }
 
 // NeedsRefund 返回是否存在需要退还的预扣状态。
@@ -429,6 +427,9 @@ func (s *BillingSession) NeedsRefund() bool {
 }
 
 func (s *BillingSession) needsRefundLocked() bool {
+	if s.commitErr != nil || (!usesRawTokenQuota(s.relayInfo) && s.settlementStarted) {
+		return false
+	}
 	if isResellerBilling(s.relayInfo) && s.settlementStarted {
 		return false
 	}
@@ -484,7 +485,7 @@ func (s *BillingSession) reserve(targetQuota int, requireAvailableQuota bool) er
 	if s.refundStarted || s.refunded || s.refundInFlight {
 		return errors.New("billing refund has started")
 	}
-	if s.settled || s.settlementStarted {
+	if s.settled || s.settlementStarted || s.commitErr != nil {
 		return errors.New("billing session is already closed")
 	}
 	if err := s.reconcilePendingTokenReservationLocked(); err != nil {
@@ -504,6 +505,9 @@ func (s *BillingSession) reserve(targetQuota int, requireAvailableQuota bool) er
 	}
 
 	if err := s.reserveFunding(delta, requireAvailableQuota); err != nil {
+		if errors.Is(err, model.ErrSettlementCommitUnknown) {
+			s.commitErr = err
+		}
 		return err
 	}
 	tokenDelta := delta
@@ -517,7 +521,7 @@ func (s *BillingSession) reserve(targetQuota int, requireAvailableQuota bool) er
 			tokenDelta = 0
 		}
 	}
-	if tokenDelta > 0 {
+	if tokenDelta > 0 && tracksRawTokenQuota(s.relayInfo) {
 		if err := s.reserveToken(tokenDelta, targetQuota, fmt.Sprintf("reserve_target_%d", targetQuota), true); err != nil {
 			s.rollbackFundingReserve(delta)
 			return err
@@ -561,7 +565,7 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 	}
 
 	// ---- 1) 预扣令牌额度 ----
-	if tokenQuota > 0 {
+	if tokenQuota > 0 && tracksRawTokenQuota(s.relayInfo) {
 		if err := s.reserveToken(tokenQuota, tokenQuota, "reserve_initial", false); err != nil {
 			if apiErr, ok := err.(*types.NewAPIError); ok {
 				return apiErr
@@ -573,6 +577,9 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 
 	// ---- 2) 预扣资金来源 ----
 	if err := s.funding.PreConsume(effectiveFundingQuota); err != nil {
+		if errors.Is(err, model.ErrTokenQuotaInsufficient) {
+			return tokenReserveError(err)
+		}
 		// 预扣费失败，回滚令牌额度
 		if s.tokenConsumed > 0 && !s.relayInfo.IsPlayground && tracksRawTokenQuota(s.relayInfo) {
 			var rollbackErr error
@@ -611,6 +618,9 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
 
+	if !usesRawTokenQuota(s.relayInfo) {
+		s.tokenConsumed = effectiveFundingQuota
+	}
 	s.preConsumedQuota = effectiveFundingQuota
 
 	// ---- 同步 RelayInfo 兼容字段 ----
@@ -626,6 +636,9 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 			// Image quantities and task retry prices are known before
 			// submission. Reserve atomically instead of admitting wallet debt.
 			if err := funding.PreConsume(delta); err != nil {
+				if errors.Is(err, model.ErrTokenQuotaInsufficient) {
+					return tokenReserveError(err)
+				}
 				if errors.Is(err, ErrInsufficientWalletQuota) {
 					return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 				}
@@ -638,11 +651,17 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 		// 保证日志记录的预扣额度与用户余额的实际变动始终对账一致。
 		// DecreaseUserQuota 仅在数据库错误时失败。
 		if _, err := funding.reservation.Reserve(delta, false); err != nil {
+			if errors.Is(err, model.ErrTokenQuotaInsufficient) {
+				return tokenReserveError(err)
+			}
 			return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 		}
 		return nil
 	case *SubscriptionFunding:
-		if err := model.PostConsumeUserSubscriptionDelta(funding.subscriptionId, int64(delta)); err != nil {
+		if err := model.AdjustSubscriptionQuota(funding.subscriptionId, delta, funding.token, true); err != nil {
+			if errors.Is(err, model.ErrTokenQuotaInsufficient) {
+				return tokenReserveError(err)
+			}
 			return types.NewErrorWithStatusCode(
 				errors.New(i18n.Translate(s.lang, i18n.MsgQuotaSubscriptionInsufficient, map[string]any{"Error": err.Error()})),
 				types.ErrorCodeInsufficientUserQuota,
@@ -921,7 +940,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 
 		session := &BillingSession{
 			relayInfo: relayInfo,
-			funding:   &WalletFunding{userId: relayInfo.UserId, reservation: model.NewWalletReservation(relayInfo.UserId)},
+			funding:   &WalletFunding{userId: relayInfo.UserId, reservation: model.NewWalletReservationWithToken(relayInfo.UserId, settlementToken(relayInfo))},
 			lang:      lang,
 		}
 		if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
@@ -940,6 +959,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 			relayInfo: relayInfo,
 			lang:      lang,
 			funding: &SubscriptionFunding{
+				token:     settlementToken(relayInfo),
 				requestId: relayInfo.RequestId,
 				userId:    relayInfo.UserId,
 				modelName: relayInfo.GetBillingModelName(),

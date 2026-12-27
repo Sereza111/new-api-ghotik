@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	hosttypes "github.com/QuantumNous/new-api/types"
 
@@ -28,6 +30,93 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+func TestRealtimeSettlesOnlyUsageNotAlreadyHeld(t *testing.T) {
+	for _, withSession := range []bool{false, true} {
+		t.Run(fmt.Sprintf("session=%t", withSession), func(t *testing.T) {
+			truncate(t)
+			const id = 979
+			seedUser(t, id, 100)
+			seedToken(t, id, id, "realtime-paired", 100)
+			seedChannel(t, id)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("GET", "/v1/realtime", nil)
+			info := &relaycommon.RelayInfo{UserId: id, TokenId: id, TokenKey: "realtime-paired", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: id},
+				ForcePreConsume: true, OriginModelName: "realtime-test", StartTime: time.Now(),
+				PriceData: hosttypes.PriceData{ModelRatio: 1, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}}}
+			info.UserSetting.BillingPreference = "wallet_only"
+			info.UserSetting.QuotaWarningEnabled = common.GetPointer(false)
+			if withSession {
+				require.Nil(t, PreConsumeBilling(ctx, 10, info))
+			}
+			input := func(n int) *dto.RealtimeUsage {
+				u := &dto.RealtimeUsage{InputTokens: n, TotalTokens: n}
+				u.InputTokenDetails.TextTokens = n
+				return u
+			}
+			require.NoError(t, PreWssConsumeQuota(ctx, info, input(6)))
+			require.NoError(t, PreWssConsumeQuota(ctx, info, input(8)))
+			assert.Equal(t, 86, getUserQuota(t, id))
+			assert.Equal(t, 14, getTokenUsedQuota(t, id))
+			PostWssConsumeQuota(ctx, info, "realtime-test", input(14), nil)
+			assert.Equal(t, 86, getUserQuota(t, id))
+			assert.Equal(t, 14, getTokenUsedQuota(t, id))
+			assert.EqualValues(t, 14, getChannelUsedQuota(t, id))
+			assert.Equal(t, 14, getLastLog(t).Quota)
+		})
+	}
+}
+
+func TestSettlementFailureLogsOnlyTheConfirmedHold(t *testing.T) {
+	truncate(t)
+	const id = 978
+	seedUser(t, id, 20_000)
+	seedToken(t, id, id, "failed-settlement", 20_000)
+	seedChannel(t, id)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/audio/speech", nil)
+	info := &relaycommon.RelayInfo{UserId: id, TokenId: id, TokenKey: "failed-settlement", ForcePreConsume: true, ChannelMeta: &relaycommon.ChannelMeta{ChannelId: id},
+		OriginModelName: "tts-1", StartTime: time.Now(), PriceData: hosttypes.PriceData{UsePrice: true, ModelPrice: 0.02, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}}}
+	info.UserSetting.BillingPreference = "wallet_only"
+	require.Nil(t, PreConsumeBilling(ctx, 400, info))
+	require.NoError(t, model.DB.Exec("CREATE TRIGGER fail_charge BEFORE UPDATE ON tokens WHEN OLD.id = 978 BEGIN SELECT RAISE(ABORT, 'token write failed'); END;").Error)
+	t.Cleanup(func() { require.NoError(t, model.DB.Exec("DROP TRIGGER IF EXISTS fail_charge").Error) })
+	PostAudioConsumeQuota(ctx, info, &dto.Usage{CompletionTokens: 1, TotalTokens: 1}, nil)
+	assert.Equal(t, 19_600, getUserQuota(t, id))
+	assert.Equal(t, 400, getTokenUsedQuota(t, id))
+	assert.EqualValues(t, 400, getChannelUsedQuota(t, id))
+	used, count := getUserUsageAccounting(t, id)
+	assert.Equal(t, 400, used)
+	assert.Equal(t, 1, count)
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, 400, log.Quota)
+	assert.Contains(t, log.Other, "settlement_failure")
+	assert.Contains(t, log.Other, "pre_consumed_quota")
+	assert.NotContains(t, log.Other, "token write failed")
+}
+
+type unknownCommitFunding struct {
+	PrepaidTokenFunding
+	calls int
+}
+
+func (f *unknownCommitFunding) Settle(int) error {
+	f.calls++
+	return model.ErrSettlementCommitUnknown
+}
+
+func TestAmbiguousSettlementBlocksReplayAndRefund(t *testing.T) {
+	funding := &unknownCommitFunding{}
+	session := &BillingSession{relayInfo: &relaycommon.RelayInfo{}, funding: funding, preConsumedQuota: 40, tokenConsumed: 40}
+	require.ErrorIs(t, session.Settle(50), model.ErrSettlementCommitUnknown)
+	require.ErrorIs(t, session.Settle(50), model.ErrSettlementCommitUnknown)
+	require.Error(t, session.Reserve(80))
+	assert.False(t, session.NeedsRefund())
+	session.Refund(nil)
+	assert.Equal(t, 1, funding.calls)
+	assert.False(t, session.refunded)
+}
 
 func TestAudioPerRequestSettlement(t *testing.T) {
 	truncate(t)
@@ -122,8 +211,134 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
 			t.Logf("database: %s", version)
 			runFixedPriceAccountingCases(t, db, logDB)
+			t.Run("atomic wallet and token", func(t *testing.T) { runPairedChargeCases(t, db) })
+			t.Run("Platega and referral replay", func(t *testing.T) { runPlategaReplay(t, db, logDB) })
 		})
 	}
+}
+
+func runPlategaReplay(t *testing.T, db, logDB *gorm.DB) {
+	require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.ReferralReward{}))
+	cfg := operation_setting.GetPaymentSetting()
+	confirmed, terms, rate, unit := cfg.ComplianceConfirmed, cfg.ComplianceTermsVersion, setting.ReferralTopUpRewardPercent, common.QuotaPerUnit
+	t.Cleanup(func() {
+		cfg.ComplianceConfirmed, cfg.ComplianceTermsVersion = confirmed, terms
+		setting.ReferralTopUpRewardPercent, common.QuotaPerUnit = rate, unit
+	})
+	cfg.ComplianceConfirmed, cfg.ComplianceTermsVersion = true, operation_setting.CurrentComplianceTermsVersion
+	setting.ReferralTopUpRewardPercent, common.QuotaPerUnit = 5, 500_000
+	inviter := model.User{Username: "pay-test-inviter", Status: common.UserStatusEnabled, AffCode: "pay-a"}
+	require.NoError(t, db.Create(&inviter).Error)
+	t.Cleanup(func() { require.NoError(t, db.Unscoped().Delete(&inviter).Error) })
+	user := model.User{Username: "pay-test-invitee", Status: common.UserStatusEnabled, AffCode: "pay-b", InviterId: inviter.Id}
+	require.NoError(t, db.Create(&user).Error)
+	t.Cleanup(func() {
+		require.NoError(t, logDB.Where("user_id = ?", user.Id).Delete(&model.Log{}).Error)
+		require.NoError(t, db.Unscoped().Delete(&user).Error)
+	})
+	order := model.TopUp{UserId: user.Id, Amount: 2, Money: 160, TradeNo: "VL-PAY-TEST", ProviderTradeNo: "VL-PROVIDER-TEST",
+		PaymentMethod: model.PaymentMethodPlategaSBP, PaymentProvider: model.PaymentProviderPlatega, Status: common.TopUpStatusPending}
+	require.NoError(t, db.Create(&order).Error)
+	t.Cleanup(func() {
+		require.NoError(t, db.Where("invitee_id = ? AND source_id = ?", user.Id, order.Id).Delete(&model.ReferralReward{}).Error)
+		require.NoError(t, db.Delete(&order).Error)
+	})
+	pay := func(amount int64) (bool, error) {
+		return model.RechargePlatega(order.ProviderTradeNo, decimal.NewFromInt(amount), "RUB", order.PaymentMethod, "127.0.0.1")
+	}
+	_, err := pay(159)
+	require.ErrorIs(t, err, model.ErrPaymentAmountMismatch)
+	assert.Zero(t, getUserQuota(t, user.Id))
+	for _, wantRepeat := range []bool{false, true} {
+		done, err := pay(160)
+		require.NoError(t, err)
+		assert.Equal(t, wantRepeat, done)
+		assert.Equal(t, 1_000_000, getUserQuota(t, user.Id))
+		var current model.User
+		require.NoError(t, db.First(&current, inviter.Id).Error)
+		assert.Equal(t, 50_000, current.AffQuota)
+		assert.Equal(t, 50_000, current.AffHistoryQuota)
+	}
+	var count int64
+	require.NoError(t, db.Model(&model.ReferralReward{}).Where("invitee_id = ? AND source_id = ?", user.Id, order.Id).Count(&count).Error)
+	assert.EqualValues(t, 1, count)
+	require.NoError(t, logDB.Model(&model.Log{}).Where("user_id = ? AND type = ?", user.Id, model.LogTypeTopup).Count(&count).Error)
+	assert.EqualValues(t, 1, count)
+}
+
+func runPairedChargeCases(t *testing.T, db *gorm.DB) {
+	oldBatch := common.BatchUpdateEnabled
+	common.BatchUpdateEnabled = true
+	t.Cleanup(func() { common.BatchUpdateEnabled = oldBatch })
+	user := model.User{Username: "paired-wallet-test", Quota: 1000, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&user).Error)
+	t.Cleanup(func() { require.NoError(t, db.Unscoped().Delete(&user).Error) })
+	key := model.Token{UserId: user.Id, Key: "paired-wallet-test-key", Name: "paired-test", RemainQuota: 500, Status: common.TokenStatusEnabled}
+	require.NoError(t, db.Create(&key).Error)
+	t.Cleanup(func() { require.NoError(t, db.Unscoped().Delete(&key).Error) })
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+	newInfo := func() *relaycommon.RelayInfo {
+		return &relaycommon.RelayInfo{UserId: user.Id, TokenId: key.Id, TokenKey: key.Key, ForcePreConsume: true, UserSetting: dto.UserSetting{BillingPreference: "wallet_only"}}
+	}
+	check := func(charged int) {
+		t.Helper()
+		assert.Equal(t, 1000-charged, getUserQuota(t, user.Id))
+		assert.Equal(t, 500-charged, getTokenRemainQuota(t, key.Id))
+		assert.Equal(t, charged, getTokenUsedQuota(t, key.Id))
+	}
+	// A wallet with sufficient funds must not be debited when the key is exhausted.
+	_, apiErr := NewBillingSession(ctx, newInfo(), 501)
+	require.NotNil(t, apiErr)
+	require.Equal(t, types.ErrorCodePreConsumeTokenQuotaFailed, apiErr.GetErrorCode())
+	check(0)
+	session, apiErr := NewBillingSession(ctx, newInfo(), 100)
+	require.Nil(t, apiErr)
+	check(100)
+	require.Error(t, session.ReserveBeforeSubmit(501))
+	check(100)
+	require.NoError(t, session.ReserveBeforeSubmit(145))
+	check(145)
+
+	failToken := true
+	writeErr := errors.New("injected token update error")
+	const hook = "test:fail_paired_token_write"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(hook, func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Model.(*model.Token); ok && failToken {
+			tx.AddError(writeErr)
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(hook)) })
+	require.ErrorIs(t, session.Settle(190), writeErr)
+	check(145)
+	assert.False(t, session.NeedsRefund())
+	session.Refund(ctx)
+	check(145)
+	failToken = false
+	require.Error(t, session.Settle(191))
+	require.NoError(t, session.Settle(190))
+	require.NoError(t, session.Settle(190))
+	check(190)
+	cancelled, apiErr := NewBillingSession(ctx, newInfo(), 80)
+	require.Nil(t, apiErr)
+	require.NoError(t, cancelled.ReserveBeforeSubmit(100))
+	cancelled.Refund(ctx)
+	cancelled.Refund(ctx)
+	check(190)
+	refundable, apiErr := NewBillingSession(ctx, newInfo(), 60)
+	require.Nil(t, apiErr)
+	require.NoError(t, refundable.Settle(20))
+	check(210)
+	// Deleting a key must not restore it or discard charges for work in flight.
+	last, apiErr := NewBillingSession(ctx, newInfo(), 10)
+	require.Nil(t, apiErr)
+	require.NoError(t, db.Delete(&key).Error)
+	require.NoError(t, last.Settle(35))
+	assert.Equal(t, 755, getUserQuota(t, user.Id))
+	var deleted model.Token
+	require.NoError(t, db.Unscoped().First(&deleted, key.Id).Error)
+	assert.True(t, deleted.DeletedAt.Valid)
+	assert.Equal(t, 245, deleted.UsedQuota)
 }
 
 func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
