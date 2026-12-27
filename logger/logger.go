@@ -39,6 +39,23 @@ func GetCurrentLogPath() string {
 	return currentLogPath
 }
 
+// CloseLogger releases the active log after a shutdown or a test.
+func CloseLogger() error {
+	setupLogLock.Lock()
+	defer setupLogLock.Unlock()
+	currentLogPathMu.Lock()
+	defer currentLogPathMu.Unlock()
+	if currentLogFile == nil {
+		return nil
+	}
+	common.LogWriterMu.Lock()
+	defer common.LogWriterMu.Unlock()
+	gin.DefaultWriter, gin.DefaultErrorWriter = os.Stdout, os.Stderr
+	err := currentLogFile.Close()
+	currentLogPath, currentLogFile = "", nil
+	return err
+}
+
 func SetupLogger() {
 	defer func() {
 		setupLogWorking = false
