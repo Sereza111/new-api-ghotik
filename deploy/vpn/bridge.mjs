@@ -2,12 +2,37 @@ import { chmod, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { config } from "/app/src/config.js";
-import { getPanelRoot, xuiApiRequest } from "/app/src/xuiApi.js";
+import { Agent } from "undici";
 
 const socketPath = process.env.VL_VPN_BRIDGE_SOCKET || "/run/vl-vpn/bridge.sock";
 const inboundId = Number(process.env.VL_VPN_INBOUND_ID || "3");
 const leaseMs = 36 * 60 * 60 * 1000;
 const marker = "vlapi-free-vpn:v1";
+const panelRoot = (() => {
+  const base = String(config.xui.panelBaseUrl || "").replace(/\/$/, "");
+  const webPath = String(config.xui.webBasePath || "").trim().replace(/\/$/, "");
+  return `${base}${webPath.startsWith("/") ? webPath : `/${webPath}`}`.replace(/\/$/, "");
+})();
+const dispatcher = config.xui.insecureTls ? new Agent({ connect: { rejectUnauthorized: false } }) : undefined;
+
+async function xuiApiRequest(path, options = {}) {
+  if (!path.startsWith("/panel/api/") || path.includes("..")) throw new Error("xui_api_path_not_allowed");
+  const response = await fetch(`${panelRoot}${path}`, {
+    method: options.method || "GET",
+    headers: {
+      Accept: "application/json",
+      "X-Requested-With": "XMLHttpRequest",
+      Authorization: `Bearer ${config.xui.apiToken}`,
+      ...(options.json !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: options.json === undefined ? undefined : JSON.stringify(options.json),
+    signal: AbortSignal.timeout(15000),
+    ...(dispatcher ? { dispatcher } : {}),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || data.success === false) throw new Error(String(data?.msg || data?.message || `xui_http_${response.status}`));
+  return data;
+}
 
 function assertUserId(value) {
   const userId = Number(value);
