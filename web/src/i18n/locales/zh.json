@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Requested service tier": "请求的服务等级",
+    "Forwarded service tier": "转发的服务等级",
+    "Provider service tier": "供应商返回的服务等级",
+    "Applied service tier": "计费服务等级",
+    "Compare service tier prices": "比较各服务等级的价格",
+    "Multipliers apply to token prices, including cache. Choose the mode in your client.": "倍率适用于包含缓存的令牌价格。请在客户端选择模式。",
+    "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}": "UltraFast 在 {{date}} UTC 前为 ×{{rate}}，之后为 ×{{next}}",
     "Token input": "输入",
     "Token output": "输出",
     "Image generation": "图像生成",

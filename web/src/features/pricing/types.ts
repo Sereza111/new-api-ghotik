@@ -20,6 +20,8 @@ For commercial licensing, please contact support@quantumnous.com
 // Pricing Types
 // ----------------------------------------------------------------------------
 
+import type { SpeedPrice } from '@/lib/service-tier'
+
 export type PricingVendor = {
   id: number
   name: string
@@ -56,6 +58,7 @@ export type BillingPluginVariant = {
 }
 
 export type PricingModel = {
+  service_tiers?: SpeedPrice[]
   billing_plugin_variants?: BillingPluginVariant[]
   id: number
   model_name: string
@@ -127,6 +130,7 @@ export type ModelCapability =
   | 'embeddings'
 
 export type PricingData = {
+  service_tiers?: Record<string, SpeedPrice[]>
   success: boolean
   message?: string
   data: PricingModel[]

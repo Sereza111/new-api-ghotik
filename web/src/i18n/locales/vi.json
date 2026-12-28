@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Requested service tier": "Mức dịch vụ yêu cầu",
+    "Forwarded service tier": "Mức dịch vụ đã chuyển tiếp",
+    "Provider service tier": "Mức dịch vụ nhà cung cấp trả về",
+    "Applied service tier": "Mức dịch vụ tính phí",
+    "Compare service tier prices": "So sánh giá các mức dịch vụ",
+    "Multipliers apply to token prices, including cache. Choose the mode in your client.": "Hệ số áp dụng cho giá token, kể cả bộ nhớ đệm. Chọn chế độ trong ứng dụng của bạn.",
+    "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}": "UltraFast ×{{rate}} đến {{date}} UTC, sau đó ×{{next}}",
     "Token input": "Đầu vào",
     "Token output": "Đầu ra",
     "Image generation": "Tạo hình ảnh",

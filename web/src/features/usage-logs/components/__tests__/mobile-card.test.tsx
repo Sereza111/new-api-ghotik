@@ -337,3 +337,38 @@ it('shows loading placeholders without displaying stale log fields', () => {
     screen.queryByRole('button', { name: /^Model:/ })
   ).not.toBeInTheDocument()
 })
+
+it('colors only settled accelerated charges and preserves their logged rate', () => {
+  const charge = (id: number, type: number, tier: string, rate: number) => ({
+    ...log,
+    id,
+    type,
+    other: JSON.stringify({
+      requested_service_tier: 'priority',
+      provider_service_tier: 'default',
+      effective_service_tier: tier,
+      service_tier_multiplier: rate,
+    }),
+  })
+  const { container } = renderLogs({
+    admin: false,
+    logs: [
+      charge(1, 2, 'priority', 2),
+      charge(2, 2, 'ultrafast', 3),
+      charge(3, 2, 'ultrafast', 6),
+      charge(4, 2, 'default', 1),
+      charge(5, 5, 'priority', 2),
+      charge(6, 6, 'priority', 2),
+      charge(7, 2, 'priority', 1),
+    ],
+  })
+  expect(container.querySelectorAll('.vl-speed-row')).toHaveLength(3)
+  expect(screen.getByText('Fast ×2').closest('.vl-speed-row')).toHaveClass(
+    'vl-speed-priority'
+  )
+  for (const label of ['UltraFast ×3', 'UltraFast ×6']) {
+    expect(screen.getByText(label).closest('.vl-speed-row')).toHaveClass(
+      'vl-speed-ultrafast'
+    )
+  }
+})

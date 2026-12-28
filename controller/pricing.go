@@ -2,9 +2,12 @@ package controller
 
 import (
 	"maps"
+	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -33,6 +36,37 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		}
 	}
 	return filtered
+}
+
+type pricingServiceTier struct {
+	Tier           string `json:"tier"`
+	Multiplier     int    `json:"multiplier"`
+	ValidUntil     int64  `json:"valid_until,omitempty"`
+	NextMultiplier int    `json:"next_multiplier,omitempty"`
+}
+
+// Use only the caller's filtered, token-priced models. Do not mutate the
+// cached model list or infer speed prices for custom service_tier expressions.
+func pricingServiceTiers(pricing []model.Pricing, now time.Time) map[string][]pricingServiceTier {
+	tiers := make(map[string][]pricingServiceTier)
+	end := relaycommon.UltraFastPromotionEnd()
+	for _, item := range pricing {
+		if item.BillingMode != "tiered_expr" || item.BillingExpr == "" || item.QuotaType != 0 ||
+			strings.Contains(strings.ToLower(item.BillingExpr), "service_tier") || len(item.BillingPluginVariants) != 0 {
+			continue
+		}
+		for _, speed := range relaycommon.CodexSpeeds(item.ModelName, now) {
+			option := pricingServiceTier{Tier: speed.Tier, Multiplier: speed.Multiplier}
+			if speed.Tier == "ultrafast" && now.Before(end) {
+				if next := relaycommon.UltraFastRate(item.ModelName, end); next != speed.Multiplier {
+					option.ValidUntil = end.Unix()
+					option.NextMultiplier = next
+				}
+			}
+			tiers[item.ModelName] = append(tiers[item.ModelName], option)
+		}
+	}
+	return tiers
 }
 
 func GetPricing(c *gin.Context) {
@@ -67,6 +101,7 @@ func GetPricing(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"success":            true,
 		"data":               pricing,
+		"service_tiers":      pricingServiceTiers(pricing, time.Now()),
 		"vendors":            model.GetVendors(),
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,

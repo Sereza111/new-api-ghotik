@@ -55,6 +55,7 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { LOG_TYPE_ALL_VALUE } from '../../constants'
 import type { UsageLog } from '../../data/schema'
+import { billedSpeed } from '../../lib/billed-speed'
 import {
   formatModelName,
   decodeBillingExprB64,
@@ -76,6 +77,7 @@ import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
 import { ModelBadge } from '../model-badge'
+import { SpeedBadge } from '../speed-badge'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
 
@@ -780,12 +782,20 @@ export function useCommonLogsColumns(
 
           const quota = row.getValue('quota') as number
           const other = parseLogOther(log.other)
-          return (
+          const speed = billedSpeed(log.type, other)
+          const cost = (
             <LogCostDisplay
               quota={quota}
               other={other}
               showBillingSource={showBillingSource}
             />
+          )
+          if (!speed) return cost
+          return (
+            <div className='flex w-fit max-w-full flex-col items-start gap-0.5'>
+              {cost}
+              <SpeedBadge speed={speed} />
+            </div>
           )
         },
       },

@@ -32,6 +32,8 @@ import { cn } from '@/lib/utils'
 
 import { LOG_TYPE_ENUM } from '../constants'
 import type { UsageLog } from '../data/schema'
+import { speedRowClass } from '../lib/billed-speed'
+import { parseLogOther } from '../lib/format'
 import { TASK_MOBILE_SUMMARY_FIELDS } from '../lib/task-mobile-layout'
 import type { LogCategory } from '../types'
 import { CommonLogMobileCard } from './common-log-mobile-card'
@@ -289,6 +291,13 @@ export function UsageLogsMobileList<TData>({
           | number
           | undefined
         const tintClass = logType != null ? (logTypeRowTint[logType] ?? '') : ''
+        const speedClass =
+          logCategory === 'common' && logType === LOG_TYPE_ENUM.CONSUME
+            ? speedRowClass(
+                logType,
+                parseLogOther((row.original as UsageLog).other)
+              )
+            : undefined
 
         return (
           <div
@@ -297,7 +306,7 @@ export function UsageLogsMobileList<TData>({
               logCategory === 'common'
                 ? 'border-border/60 bg-card min-w-0 rounded-xl border p-3.5'
                 : 'border-border/40 border-b border-l-2 border-l-transparent p-3 transition-colors last:border-b-0',
-              tintClass
+              speedClass ?? tintClass
             )}
           >
             {logCategory === 'common' && (

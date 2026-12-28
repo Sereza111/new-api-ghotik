@@ -42,6 +42,7 @@ import {
   LOG_TYPE_ALL_VALUE,
   LOG_TYPE_ENUM,
 } from '../constants'
+import { speedRowClass } from '../lib/billed-speed'
 import { shouldShowBillingSource } from '../lib/billing-source'
 import { useColumnsByCategory } from '../lib/columns'
 import { parseLogOther } from '../lib/format'
@@ -263,12 +264,14 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
           | undefined
         let tintClass =
           isCommon && logType != null ? (logTypeRowTint[logType] ?? '') : ''
-        if (isCommon && isAdmin) {
+        if (isCommon && (isAdmin || logType === LOG_TYPE_ENUM.CONSUME)) {
           const other = parseLogOther(
             ((row.original as Record<string, unknown>).other as string) ?? ''
           )
-          if (other?.admin_info?.quota_saturation) {
+          if (isAdmin && other?.admin_info?.quota_saturation) {
             tintClass = quotaSaturationRowTint
+          } else {
+            tintClass = speedRowClass(logType, other) ?? tintClass
           }
         }
 

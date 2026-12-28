@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Requested service tier": "Запрошенный тариф",
+    "Forwarded service tier": "Отправлено провайдеру",
+    "Provider service tier": "Ответ провайдера",
+    "Applied service tier": "Тариф при списании",
+    "Compare service tier prices": "Сравнение цен по тарифам",
+    "Multipliers apply to token prices, including cache. Choose the mode in your client.": "Множитель применяется к цене токенов, включая кэш. Режим выбирается в клиенте.",
+    "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}": "UltraFast ×{{rate}} до {{date}} UTC, затем ×{{next}}",
     "Token input": "Вход",
     "Token output": "Выход",
     "Image generation": "Генерация",

@@ -64,8 +64,15 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { useBillingTime } from '../hooks/use-billing-time'
 import { usePricingData } from '../hooks/use-pricing-data'
+import {
+  useSpeedPreview,
+  type SpeedSelection,
+} from '../hooks/use-speed-preview'
 import type { ParsedTaskTier } from '../lib/billing-expr'
-import { formatBillingCondition } from '../lib/billing-expression/condition-display'
+import {
+  formatBillingCondition,
+  formatConditionSummary,
+} from '../lib/billing-expression/condition-display'
 import {
   formatTaskUsageUnitPrice,
   getDynamicPriceEntries,
@@ -104,6 +111,7 @@ import { DynamicPricingBreakdown } from './dynamic-pricing-breakdown'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelDetailsApi } from './model-details-api'
 import { ModelDetailsPerformance } from './model-details-performance'
+import { SpeedPicker } from './speed-picker'
 
 // ----------------------------------------------------------------------------
 // Local UI helpers
@@ -638,6 +646,7 @@ function ModelHeader(props: { model: PricingModel }) {
 // ----------------------------------------------------------------------------
 
 function PriceSection(props: {
+  speedMultiplier: number
   model: PricingModel
   priceRate: number
   usdExchangeRate: number
@@ -663,12 +672,13 @@ function PriceSection(props: {
         showRechargePrice: props.showRechargePrice,
         priceRate: props.priceRate,
         usdExchangeRate: props.usdExchangeRate,
-        groupRatioMultiplier: 1,
+        groupRatioMultiplier: props.speedMultiplier,
       }),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       props.model,
+      props.speedMultiplier,
       props.tokenUnit,
       props.showRechargePrice,
       props.priceRate,
@@ -991,6 +1001,7 @@ function getDynamicFormattedPricesByTier(
 // ----------------------------------------------------------------------------
 
 type GroupPricingSectionProps = {
+  speedMultiplier: number
   model: PricingModel
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
@@ -1165,6 +1176,9 @@ function ProviderGroupPricingSection(
       props.model.billing_usage_schema,
       props.model.billing_usage_examples
     )
+    const priceUnitCaption = speechByCharacters
+      ? t('Prices shown per {{unit}} characters', { unit: tokenUnitLabel })
+      : t('Prices shown per {{unit}} tokens', { unit: tokenUnitLabel })
     const priceFields = getDynamicPriceFields(dynamicTiers, {
       tokenUnit: props.tokenUnit,
       showRechargePrice,
@@ -1183,7 +1197,7 @@ function ProviderGroupPricingSection(
             showRechargePrice,
             priceRate: props.priceRate,
             usdExchangeRate: props.usdExchangeRate,
-            groupRatioMultiplier: ratio,
+            groupRatioMultiplier: ratio * props.speedMultiplier,
             usageSchema: props.model.billing_usage_schema,
           }),
         ] as const
@@ -1249,6 +1263,15 @@ function ProviderGroupPricingSection(
                               }
                               if (tier.conditionText) {
                                 return `${tier.label}: ${formatBillingCondition(tier.conditionText, t, i18n.language) ?? tier.conditionText}`
+                              }
+                              if (tier.conditions.length) {
+                                const conditions = formatConditionSummary(
+                                  tier.conditions,
+                                  t
+                                )
+                                return tier.label
+                                  ? `${tier.label}: ${conditions}`
+                                  : conditions
                               }
                               if (dynamicTiers.length > 1) {
                                 return tier.label
@@ -1346,13 +1369,7 @@ function ProviderGroupPricingSection(
               (tier) => 'unitPrices' in tier || tier.billingUnit === 'request'
             )
               ? t('Prices shown per usage unit')
-              : speechByCharacters
-                ? t('Prices shown per {{unit}} characters', {
-                    unit: tokenUnitLabel,
-                  })
-                : t('Prices shown per {{unit}} tokens', {
-                    unit: tokenUnitLabel,
-                  })}
+              : priceUnitCaption}
           </p>
         </div>
       </section>
@@ -1480,6 +1497,7 @@ const TAB_META: Record<
 }
 
 export interface ModelDetailsContentProps {
+  speedSelection?: SpeedSelection
   model: PricingModel
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
@@ -1493,6 +1511,7 @@ export interface ModelDetailsContentProps {
 
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
+  const preview = useSpeedPreview(props.model, props.speedSelection)
   const showRechargePrice = props.showRechargePrice ?? false
 
   const isDynamic =
@@ -1535,8 +1554,10 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 
           <section className='bg-card/60 space-y-5 rounded-xl border p-4 shadow-sm'>
             <SectionTitle>{t('Pricing')}</SectionTitle>
+            <SpeedPicker preview={preview} detailed />
             {showBasePrices && (
               <PriceSection
+                speedMultiplier={preview.multiplier}
                 model={props.model}
                 priceRate={props.priceRate}
                 usdExchangeRate={props.usdExchangeRate}
@@ -1546,6 +1567,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
             )}
             {isDynamic && !simpleTaskPricing && (
               <DynamicPricingBreakdown
+                speedMultiplier={preview.multiplier}
                 billingExpr={props.model.billing_expr}
                 usageSchema={props.model.billing_usage_schema}
                 taskPriceOptions={{
@@ -1556,6 +1578,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
               />
             )}
             <GroupPricingSection
+              speedMultiplier={preview.multiplier}
               model={props.model}
               groupRatio={props.groupRatio}
               usableGroup={props.usableGroup}

@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Requested service tier": "Requested service tier",
+    "Forwarded service tier": "Forwarded service tier",
+    "Provider service tier": "Provider service tier",
+    "Applied service tier": "Applied service tier",
+    "Compare service tier prices": "Compare service tier prices",
+    "Multipliers apply to token prices, including cache. Choose the mode in your client.": "Multipliers apply to token prices, including cache. Choose the mode in your client.",
+    "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}": "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}",
     "Token input": "Token input",
     "Token output": "Token output",
     "Image generation": "Image generation",

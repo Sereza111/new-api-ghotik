@@ -37,9 +37,11 @@ import { SearchBar } from './components/search-bar'
 import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
+import { useSpeedSelection } from './hooks/use-speed-preview'
 
 export function Pricing() {
   const { t } = useTranslation()
+  const speedSelection = useSpeedSelection()
   const search = useSearch({ from: '/pricing/' })
   const gallery = !Object.values(search).some((value) => value !== undefined)
   const [selectedModelName, setSelectedModelName] = useState<string | null>(
@@ -276,6 +278,7 @@ export function Pricing() {
     <PublicLayout showMainContainer={false}>
       {gallery && models.length > 0 ? (
         <ModelGallery
+          speedSelection={speedSelection}
           models={models}
           endpointMap={endpoints}
           onModelClick={handleModelClick}
@@ -286,6 +289,7 @@ export function Pricing() {
       )}
       {selectedModel && (
         <ModelDetailsDrawer
+          speedSelection={speedSelection}
           open={Boolean(selectedModel)}
           onOpenChange={(open) => {
             if (!open) setSelectedModelName(null)

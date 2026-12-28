@@ -1,0 +1,236 @@
+/* A paid tier is always labelled as well as color-coded. */
+.vl-speed-priority {
+  --speed-accent: #338cff;
+  --speed-ink: #124eae;
+}
+.vl-speed-ultrafast {
+  --speed-accent: #995aff;
+  --speed-ink: #6722bb;
+}
+:is(.dark, .vlc-gallery) .vl-speed-priority {
+  --speed-accent: #489dff;
+  --speed-ink: #92cdff;
+}
+:is(.dark, .vlc-gallery) .vl-speed-ultrafast {
+  --speed-accent: #ac76ff;
+  --speed-ink: #d3b2ff;
+}
+
+/* A single uninterrupted wash across the row, including empty cells. */
+.vl-speed-row {
+  --speed-fill: 10%;
+  --speed-edge: 10%;
+  background-color: color-mix(
+    in srgb,
+    var(--speed-accent) var(--speed-fill),
+    var(--card)
+  );
+  background-image:
+    linear-gradient(
+      108deg,
+      transparent 38%,
+      color-mix(in srgb, var(--speed-accent) 15%, transparent) 50%,
+      transparent 62%
+    ),
+    linear-gradient(
+      98deg,
+      color-mix(in srgb, var(--speed-accent) var(--speed-edge), transparent),
+      transparent 52%
+    );
+  background-repeat: no-repeat;
+  background-size:
+    250% 100%,
+    100% 100%;
+  background-position:
+    -85% 0,
+    0 0;
+}
+.dark .vl-speed-row {
+  --speed-fill: 14%;
+  --speed-edge: 14%;
+}
+tr.vl-speed-row > td:first-child,
+div.vl-speed-row {
+  box-shadow: inset 3px 0 var(--speed-accent);
+}
+div.vl-speed-row {
+  border-color: color-mix(in srgb, var(--speed-accent) 38%, var(--border));
+}
+.vl-speed-row:is(:hover, :focus-within) {
+  background-color: color-mix(in srgb, var(--speed-accent) 22%, var(--card));
+}
+.vl-speed-badge[data-slot='badge'] {
+  color: var(--speed-ink);
+  background: color-mix(in srgb, var(--speed-accent) 11%, var(--card));
+  border-color: color-mix(in srgb, var(--speed-accent) 36%, transparent);
+  font-size: 0.72rem;
+  font-weight: 650;
+  height: 1.2rem;
+  padding-inline: 0.36rem;
+  gap: 0.24rem;
+  border-radius: 0.38rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-price-preview {
+  container-type: inline-size;
+}
+.vl-price-preview > p {
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+.vl-price-preview .vl-speed-picker {
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.vl-speed-picker [data-slot='toggle-group-item'] {
+  flex: 1 1 auto;
+  font: inherit;
+  font-weight: 550;
+  font-size: 0.85rem;
+  min-height: 2rem;
+  height: auto;
+  padding: 0.25rem 0.8rem;
+  gap: 0.35em;
+  border: 1px solid transparent;
+  border-radius: 0.58rem;
+  color: var(--speed-ink, var(--muted-foreground));
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+  background: transparent;
+}
+.vl-speed-picker [data-slot='toggle-group-item']:hover {
+  background: color-mix(
+    in srgb,
+    var(--speed-accent, currentColor) 8%,
+    transparent
+  );
+}
+.vl-speed-picker [data-slot='toggle-group-item'][aria-pressed='true'] {
+  color: var(--speed-ink, var(--foreground));
+  border-color: color-mix(
+    in srgb,
+    var(--speed-accent, currentColor) 38%,
+    transparent
+  );
+  background: color-mix(
+    in srgb,
+    var(--speed-accent, var(--foreground)) 14%,
+    transparent
+  );
+  box-shadow: inset 0 1px 0 #ffffff0f;
+}
+.vl-speed-picker [data-slot='toggle-group-item']:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.vlc-rates:has(.vl-price-preview) {
+  margin-top: clamp(14px, 2.4dvh, 30px);
+}
+.vlc-rates .vl-price-preview {
+  --foreground: #fafbff;
+  --muted: #15171c;
+  --muted-foreground: #bdc3cf;
+  --border: #ffffff21;
+  margin: clamp(8px, 1.35dvh, 16px) 0 4px;
+}
+.vlc-rates .vl-price-preview > p {
+  font-size: clamp(11px, 0.83em, 14px);
+}
+.vlc-rates dl[data-speed='priority'] .vlc-comparison > div > span:first-child {
+  color: #92cdff;
+}
+.vlc-rates dl[data-speed='ultrafast'] .vlc-comparison > div > span:first-child {
+  color: #d3b2ff;
+}
+@container (max-width: 410px) {
+  .vl-price-preview .vl-speed-picker {
+    width: 100%;
+    gap: 1px;
+  }
+  .vl-speed-picker [data-slot='toggle-group-item'] {
+    font-size: clamp(11px, 3.55cqi, 13px);
+    padding-inline: 0.2rem;
+    gap: 0.2rem;
+  }
+}
+@container (max-width: 310px) {
+  .vl-speed-picker [data-slot='toggle-group-item'] svg {
+    display: none;
+  }
+}
+@media (max-height: 740px) {
+  .vlc-rates:has(.vl-price-preview) {
+    margin-top: 10px;
+  }
+  .vlc-rates .vl-speed-picker [data-slot='toggle-group-item'] {
+    min-height: 1.65rem;
+    padding-block: 0.1rem;
+  }
+}
+@media (max-width: 760px) and (max-height: 740px) {
+  .vlc-slide:has(.vl-price-preview) {
+    grid-template-rows: minmax(78px, 1fr) auto;
+  }
+  .vlc-rates:has(.vl-price-preview) .vlc-ratehead select {
+    font-size: 13px;
+    padding: 5px 22px 5px 7px;
+  }
+  .vlc-rates:has(.vl-price-preview) .vlc-ratehead svg {
+    right: 6px;
+  }
+  .vlc-rates:has(.vl-price-preview) .vlc-rate {
+    min-height: 35px;
+  }
+  .vlc-slide:has(.vl-price-preview) .vlc-info {
+    padding-bottom: 5px;
+  }
+  .vlc-slide:has(.vl-price-preview) .vlc-actions {
+    margin-top: 8px;
+  }
+  .vlc-rates .vl-price-preview > p {
+    line-height: 1.25;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vl-speed-row:not(tr),
+  [data-slot='table'] tbody tr.vl-speed-row {
+    animation: vl-speed-sweep 1.15s ease-out backwards;
+  }
+  .vl-speed-row:hover .vl-speed-badge svg,
+  .vl-speed-picker [aria-pressed='true'] svg {
+    animation: vl-speed-spark 0.46s ease-out;
+  }
+  .vl-speed-picker [data-slot='toggle-group-item'] {
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease;
+  }
+}
+@keyframes vl-speed-sweep {
+  from {
+    background-position:
+      165% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      -85% 0,
+      0 0;
+  }
+}
+@keyframes vl-speed-spark {
+  45% {
+    filter: drop-shadow(0 0 4px currentColor);
+    transform: scale(1.18);
+  }
+}

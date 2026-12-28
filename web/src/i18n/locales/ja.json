@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Requested service tier": "要求した料金プラン",
+    "Forwarded service tier": "転送した料金プラン",
+    "Provider service tier": "提供元の応答",
+    "Applied service tier": "適用された料金プラン",
+    "Compare service tier prices": "プランごとの料金を比較",
+    "Multipliers apply to token prices, including cache. Choose the mode in your client.": "倍率はキャッシュを含むトークン料金に適用されます。モードはクライアントで選択してください。",
+    "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}": "UltraFast は {{date}} UTC まで ×{{rate}}、以降は ×{{next}}",
     "Token input": "入力",
     "Token output": "出力",
     "Image generation": "画像生成",

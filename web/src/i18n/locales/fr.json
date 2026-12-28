@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Requested service tier": "Tarif demandé",
+    "Forwarded service tier": "Tarif transmis",
+    "Provider service tier": "Tarif renvoyé par le fournisseur",
+    "Applied service tier": "Tarif facturé",
+    "Compare service tier prices": "Comparer les tarifs",
+    "Multipliers apply to token prices, including cache. Choose the mode in your client.": "Le multiplicateur concerne le prix des jetons, cache inclus. Choisissez le mode dans votre client.",
+    "UltraFast ×{{rate}} until {{date}} UTC, then ×{{next}}": "UltraFast ×{{rate}} jusqu’au {{date}} UTC, puis ×{{next}}",
     "Token input": "Entrée",
     "Token output": "Sortie",
     "Image generation": "Génération d’image",

@@ -22,6 +22,7 @@ import { useState } from 'react'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
 
+import { currentSpeedPrice } from '../../hooks/use-speed-preview'
 import type { PricingModel } from '../../types'
 import { GalleryRates } from '../gallery-rates'
 
@@ -62,6 +63,49 @@ describe('gallery rates', () => {
     expect(select).toHaveValue('1')
     expect(screen.getAllByLabelText('Our price')[0]).toHaveTextContent('0.32')
     expect(screen.queryByLabelText('Official price')).not.toBeInTheDocument()
+  })
+  it('previews the selected token and cache prices without changing the model', () => {
+    const model: PricingModel = {
+      ...sol,
+      model_name: 'gpt-6.2-sol',
+      service_tiers: [
+        { tier: 'priority', multiplier: 2 },
+        { tier: 'ultrafast', multiplier: 3 },
+      ],
+    }
+    const { rerender } = render(<Prices model={model} />)
+    expect(screen.getByText('Standard')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByText('Fast ×2'))
+    const prices = () => screen.getAllByLabelText('Our price')
+    expect(prices()[0]).toHaveTextContent('0.32')
+    expect(prices()[1]).toHaveTextContent('1.6')
+    expect(prices()[2]).toHaveTextContent('0.032')
+    expect(screen.queryByLabelText('Official price')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Standard'))
+    expect(screen.getByText('-96.8%')).toBeVisible()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Context' }), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByText('UltraFast ×3'))
+    expect(prices()[0]).toHaveTextContent('0.96')
+    expect(prices()[1]).toHaveTextContent('3.6')
+    expect(prices()[2]).toHaveTextContent('0.096')
+    rerender(<Prices model={sol} />)
+    expect(screen.queryByText('UltraFast ×3')).not.toBeInTheDocument()
+    expect(prices()[0]).toHaveTextContent('0.32')
+  })
+  it('changes the promotional price exactly at the published cutoff', () => {
+    const promo = {
+      tier: 'ultrafast' as const,
+      multiplier: 3,
+      valid_until: 1234,
+      next_multiplier: 6,
+    }
+    expect(currentSpeedPrice(promo, 1233999)).toEqual(promo)
+    expect(currentSpeedPrice(promo, 1234000)).toEqual({
+      tier: 'ultrafast',
+      multiplier: 6,
+    })
   })
   it('keeps the unit and resolution in sync for images', () => {
     render(

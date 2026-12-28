@@ -38,6 +38,7 @@ import '@/styles/model-gallery.css'
 
 import { useGalleryLabels } from '../hooks/use-gallery-labels'
 import { useGalleryNavigation } from '../hooks/use-gallery-navigation'
+import type { SpeedSelection } from '../hooks/use-speed-preview'
 import {
   artwork,
   galleryKind,
@@ -56,6 +57,7 @@ import {
 import { GalleryRates } from './gallery-rates'
 
 type GalleryProps = {
+  speedSelection?: SpeedSelection
   models: PricingModel[]
   endpointMap: GalleryEndpoints
   onModelClick: (name: string) => void
@@ -192,6 +194,7 @@ function Navigation({
 }
 
 export function ModelGallery({
+  speedSelection,
   models,
   endpointMap,
   onModelClick,
@@ -319,6 +322,7 @@ export function ModelGallery({
             <div className='vlc-info'>
               <ModelHeading model={model} />
               <GalleryRates
+                speedSelection={speedSelection}
                 model={model}
                 index={tiers[model.model_name] ?? 0}
                 onChange={(value) =>

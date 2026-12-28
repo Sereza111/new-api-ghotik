@@ -34,6 +34,10 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { useBillingTime } from '../hooks/use-billing-time'
 import {
+  useSpeedPreview,
+  type SpeedSelection,
+} from '../hooks/use-speed-preview'
+import {
   formatGalleryPrice,
   galleryPrices,
   type GalleryRate,
@@ -43,6 +47,7 @@ import { galleryKind } from '../lib/model-gallery'
 import type { PricingModel } from '../types'
 import { ModelPriceCell } from './model-price-cell'
 import { PriceComparison } from './price-comparison'
+import { SpeedPicker } from './speed-picker'
 
 function useRates(model: PricingModel) {
   const { i18n } = useTranslation()
@@ -124,15 +129,18 @@ function useUnitLabel(tier?: GalleryTier) {
 
 export function GalleryRates({
   model,
+  speedSelection,
   index,
   onChange,
 }: {
   model: PricingModel
+  speedSelection?: SpeedSelection
   index: number
   onChange: (index: number) => void
 }) {
   const { t } = useTranslation()
   const { tiers, locale } = useRates(model)
+  const preview = useSpeedPreview(model, speedSelection)
   const tier = tiers[index] ?? tiers[0]
   const unit = useUnitLabel(tier)
   if (!tier) {
@@ -172,11 +180,25 @@ export function GalleryRates({
           </label>
         )}
       </div>
-      <dl aria-live='polite' aria-atomic='true'>
+      <SpeedPicker preview={preview} />
+      <dl
+        aria-live='polite'
+        aria-atomic='true'
+        data-speed={preview.selected?.tier}
+      >
         {tier.rows.map((row) => (
           <Rate
             key={row.metric}
-            row={row}
+            row={
+              preview.selected
+                ? {
+                    ...row,
+                    price: row.price * preview.multiplier,
+                    reference: null,
+                    discount: null,
+                  }
+                : row
+            }
             locale={locale}
             voice={kind === 'voice'}
           />

@@ -70,6 +70,10 @@ export function useBillingTime(
   const needsTime =
     compiled?.status === 'ready' &&
     TIME_FUNCTIONS.some((name) => compiled.functions.has(name))
+  return useBillingClock(needsTime)
+}
+
+export function useBillingClock(needsTime: boolean): number | undefined {
   return useSyncExternalStore(
     needsTime ? subscribeBillingTime : subscribeWithoutTime,
     needsTime ? getBillingTime : getNoTime,

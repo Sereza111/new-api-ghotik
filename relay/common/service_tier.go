@@ -31,11 +31,16 @@ func SupportsFast(model string) bool {
 	return false
 }
 
+// UltraFastPromotionEnd is shared by the tariff and its public price preview.
+func UltraFastPromotionEnd() time.Time {
+	// 00:00 Pacific time on 1 March (PST).
+	return time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC)
+}
+
 func UltraFastRate(model string, start time.Time) int {
 	switch model {
 	case "gpt-6.2-astra", "gpt-6.2-sol":
-		// 00:00 Pacific time on 1 March (PST).
-		if start.Before(time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC)) {
+		if start.Before(UltraFastPromotionEnd()) {
 			return 3
 		}
 		return 6

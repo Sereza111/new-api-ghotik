@@ -65,10 +65,12 @@ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
+import { speedLabel } from '@/lib/service-tier'
 import { cn } from '@/lib/utils'
 
 import { AuditDetailFields } from '../../audit/components/audit-detail-fields'
 import type { UsageLog } from '../../data/schema'
+import { billedSpeed } from '../../lib/billed-speed'
 import {
   parseLogOther,
   getParamOverrideActionLabel,
@@ -215,9 +217,12 @@ function BillingBreakdown(props: {
         })
       }
       if (other.effective_service_tier) {
+        const speed = billedSpeed(log.type, other)
         rows.push({
           label: t('Applied service tier'),
-          value: `${other.effective_service_tier}${other.service_tier_multiplier && other.service_tier_multiplier !== 1 ? ` ×${other.service_tier_multiplier}` : ''}`,
+          value: speed
+            ? `${speedLabel(speed)} (${other.effective_service_tier})`
+            : `${other.effective_service_tier}${other.service_tier_multiplier && other.service_tier_multiplier !== 1 ? ` ×${other.service_tier_multiplier}` : ''}`,
         })
       }
       for (const entry of tieredSummary.priceEntries) {
