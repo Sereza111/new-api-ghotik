@@ -54,7 +54,16 @@ function clientFromResponse(data) {
 
 async function findClient(email) {
   const encoded = encodeURIComponent(email);
-  const data = await xuiApiRequest(`/panel/api/clients/get/${encoded}`);
+  let data;
+  try {
+    data = await xuiApiRequest(`/panel/api/clients/get/${encoded}`);
+  } catch (error) {
+    // 3X-UI returns HTTP 404 with "record not found" for an email that has
+    // not been provisioned yet. Treat that response as an inactive client.
+    const message = String(error?.message || error).toLowerCase();
+    if (message.includes("record not found") || message.includes("404")) return null;
+    throw error;
+  }
   const client = clientFromResponse(data);
   if (!client || String(client.email || "") !== email) return null;
   if (String(client.comment || client.remark || "") !== marker) {
