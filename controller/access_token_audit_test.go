@@ -836,7 +836,7 @@ func newAuditTestDatabase(t *testing.T, kind, dsn string) (*gorm.DB, string) {
 		require.NoError(t, err)
 		pool, err := db.DB()
 		require.NoError(t, err)
-		_ = pool
+		t.Cleanup(func() { assert.NoError(t, pool.Close()) })
 		return db, path
 	}
 	require.NotEmpty(t, dsn)
@@ -1077,7 +1077,9 @@ func TestAuditDatabaseMatrix(t *testing.T) {
 						require.NoError(t, db.Create(&releasedAuditUser{Username: "released-owner", Password: "placeholder", AccessToken: &legacy, AffCode: "released-aff", Quota: 1234}).Error)
 						require.NoError(t, db.Create(&releasedAuditLog{UserId: 1, Type: model.LogTypeLogin, Content: "historical login", CreatedAt: 100, RequestId: "legacy-request"}).Error)
 					}
-					opened := []*gorm.DB{db}
+					// newAuditTestDatabase owns the initial connection. Track only
+					// the extra pools created by the repeated startup checks.
+					var opened []*gorm.DB
 					t.Cleanup(func() {
 						for _, openedDB := range opened {
 							if connection, err := openedDB.DB(); err == nil {
