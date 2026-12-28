@@ -94,6 +94,11 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		if hardCapErr := validateResellerPassThroughHardCap(c, info, storage); hardCapErr != nil {
 			return hardCapErr
 		}
+		if info.Speed != nil {
+			if raw, e := storage.Bytes(); e == nil {
+				info.ObserveForwardedTier(raw)
+			}
+		}
 		requestBody = common.NewReplayableBodyReader(storage)
 	} else {
 		convertedRequest, err := adaptor.ConvertClaudeRequest(c, info, request)
@@ -124,6 +129,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		}
 
 		logger.LogDebug(c, "requestBody: %s", jsonData)
+		info.ObserveForwardedTier(jsonData)
 		body, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())

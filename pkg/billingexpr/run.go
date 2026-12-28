@@ -120,6 +120,9 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, usedVars map[
 			if path == "size" && request.ImageSize != nil {
 				return *request.ImageSize
 			}
+			if path == "service_tier" && request.ServiceTier != "" {
+				return request.ServiceTier
+			}
 			if len(request.Body) == 0 {
 				return nil
 			}

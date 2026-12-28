@@ -147,6 +147,13 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 	if relayInfo.ReasoningEffort != "" {
 		other.SetPublic("reasoning_effort", relayInfo.ReasoningEffort)
 	}
+	if tier := relayInfo.Speed; tier != nil {
+		other.SetPublic("requested_service_tier", tier.Requested)
+		other.SetPublic("forwarded_service_tier", tier.Forwarded)
+		other.SetPublic("provider_service_tier", tier.Provider)
+		other.SetPublic("effective_service_tier", tier.Billed)
+		other.SetPublic("service_tier_multiplier", tier.Multiplier)
+	}
 	if relayInfo.IsModelMapped {
 		other.SetPublic("is_model_mapped", true)
 		other.SetPublic("upstream_model_name", relayInfo.UpstreamModelName)

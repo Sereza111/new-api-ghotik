@@ -386,6 +386,16 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billing
 	if err != nil {
 		return hosttypes.PriceData{}, err
 	}
+	if !fixedPricing {
+		priced, err := info.PriceServiceTier(billingModelName, exprStr, &requestInput)
+		if err != nil {
+			return hosttypes.PriceData{}, err
+		}
+		if priced != exprStr {
+			exprStr = priced
+			exprHash = billingexpr.ExprHashString(exprStr)
+		}
+	}
 	if usedVars["image_count"] || usedVars["image_size"] {
 		requestInput, err = ResolveImageBillingRequestInput(c, info, requestInput)
 		if err != nil {

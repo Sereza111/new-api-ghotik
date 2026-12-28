@@ -11,6 +11,9 @@ type RequestInput struct {
 	Headers map[string]string
 	Body    []byte
 	Usage   map[string]any
+	// ServiceTier optionally overrides param("service_tier") at settlement. It remains
+	// separate from Body so retries and body rewrites cannot lose it.
+	ServiceTier string
 	// ImageCount is a validated billing quantity, separate from the frozen
 	// request's n. Settlement can replace it with the actual returned count.
 	ImageCount *int

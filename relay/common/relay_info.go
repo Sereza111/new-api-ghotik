@@ -119,6 +119,7 @@ type RelayInfo struct {
 	IsFirstRequest     bool
 	AudioUsage         bool
 	ReasoningEffort    string
+	Speed              *ServiceTier
 	// ReasoningConversion is the suffix-derived reasoning intent attached
 	// after model mapping. Converters read it via ReasoningState().
 	ReasoningConversion *dto.ReasoningConversionState
@@ -391,6 +392,7 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	info.convOptions = nil
 	// The adaptor Init of this attempt sets the vendor billing hooks again.
 	info.VendorToolUsage = nil
+	info.resetServiceTier(common.GetContextKeyString(c, constant.ContextKeyChannelName))
 	info.WebSearchBillingKey = ""
 	info.WebFetchBillingKey = ""
 	if info.requestInferredToolKey != "" && info.ResponsesUsageInfo != nil {

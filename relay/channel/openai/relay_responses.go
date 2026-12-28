@@ -77,6 +77,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	if err != nil {
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
+	info.ObserveProviderServiceTier(responseBody)
 	// A terminal Response object can contain both an error and billable usage.
 	// Forward that outcome and settle it; treating it as a transport rejection
 	// would retry the request and refund work the upstream already performed.

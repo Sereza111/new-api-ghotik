@@ -196,6 +196,24 @@ function BillingBreakdown(props: {
           value: tieredSummary.tier.label,
         })
       }
+      if (other.requested_service_tier) {
+        rows.push({
+          label: t('Requested service tier'),
+          value: other.requested_service_tier,
+        })
+      }
+      if (other.provider_service_tier) {
+        rows.push({
+          label: t('Provider service tier'),
+          value: other.provider_service_tier,
+        })
+      }
+      if (other.effective_service_tier) {
+        rows.push({
+          label: t('Applied service tier'),
+          value: `${other.effective_service_tier}${other.service_tier_multiplier && other.service_tier_multiplier !== 1 ? ` ×${other.service_tier_multiplier}` : ''}`,
+        })
+      }
       for (const entry of tieredSummary.priceEntries) {
         rows.push({
           label: t(entry.shortLabel),

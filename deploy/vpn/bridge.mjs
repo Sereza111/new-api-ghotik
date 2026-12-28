@@ -1,0 +1,158 @@
+import { chmod, unlink } from "node:fs/promises";
+import { createServer } from "node:http";
+import { randomBytes, randomUUID } from "node:crypto";
+import { config } from "/app/src/config.js";
+import { getPanelRoot, xuiApiRequest } from "/app/src/xuiApi.js";
+
+const socketPath = process.env.VL_VPN_BRIDGE_SOCKET || "/run/vl-vpn/bridge.sock";
+const inboundId = Number(process.env.VL_VPN_INBOUND_ID || "3");
+const leaseMs = 36 * 60 * 60 * 1000;
+const marker = "vlapi-free-vpn:v1";
+
+function assertUserId(value) {
+  const userId = Number(value);
+  if (!Number.isSafeInteger(userId) || userId <= 0 || userId > 2_000_000_000) {
+    throw new Error("invalid_user_id");
+  }
+  return userId;
+}
+
+function clientEmail(userId) {
+  return `vlapi-${userId}`;
+}
+
+function clientFromResponse(data) {
+  const candidate = data?.obj?.client || data?.obj || data?.client || null;
+  if (!candidate || typeof candidate !== "object") return null;
+  return candidate;
+}
+
+async function findClient(email) {
+  const encoded = encodeURIComponent(email);
+  const data = await xuiApiRequest(`/panel/api/clients/get/${encoded}`);
+  const client = clientFromResponse(data);
+  if (!client || String(client.email || "") !== email) return null;
+  if (String(client.comment || client.remark || "") !== marker) {
+    throw new Error("client_ownership_mismatch");
+  }
+  return client;
+}
+
+function writePayload(client, patch = {}) {
+  return {
+    ...client,
+    ...patch,
+    id: String(client.uuid || client.id || ""),
+    email: client.email,
+    allowedIPs: Array.isArray(client.allowedIPs) ? client.allowedIPs : [],
+    comment: marker,
+    remark: marker,
+  };
+}
+
+async function updateClient(client, patch) {
+  const email = encodeURIComponent(String(client.email));
+  return await xuiApiRequest(`/panel/api/clients/update/${email}`, {
+    method: "POST",
+    json: writePayload(client, patch),
+  });
+}
+
+async function addClient(userId) {
+  if (!Number.isInteger(inboundId) || inboundId <= 0) throw new Error("invalid_vpn_inbound");
+  const email = clientEmail(userId);
+  const now = Date.now();
+  const client = {
+    id: randomUUID(),
+    email,
+    enable: true,
+    limitIp: 0,
+    totalGB: 0,
+    expiryTime: now + leaseMs,
+    tgId: 0,
+    subId: randomBytes(16).toString("hex"),
+    auth: randomBytes(16).toString("hex"),
+    security: "auto",
+    flow: "",
+    reset: 0,
+    comment: marker,
+    remark: marker,
+  };
+  const data = await xuiApiRequest("/panel/api/clients/add", {
+    method: "POST",
+    json: { client, inboundIds: [inboundId] },
+  });
+  if (data?.success === false) throw new Error(String(data.msg || data.message || "xui_add_rejected"));
+  return clientFromResponse(data) || client;
+}
+
+async function subscriptionFor(client) {
+  const base = String(config.xui.baseUrl || "").replace(/\/$/, "");
+  const path = String(config.xui.subPath || "/sub").replace(/\/$/, "");
+  const subId = String(client.subId || "").trim();
+  if (!base || !subId) throw new Error("subscription_not_configured");
+  const response = await fetch(`${base}${path}/${encodeURIComponent(subId)}`, {
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`subscription_http_${response.status}`);
+  const body = await response.text();
+  const decoded = Buffer.from(body.trim(), "base64").toString("utf8");
+  const text = decoded.includes("vless://") ? decoded : body;
+  const vless = text.split(/\r?\n/).find((line) => line.startsWith("vless://"));
+  if (!vless) throw new Error("subscription_has_no_vless");
+  return vless.trim();
+}
+
+async function operate(operation, userId) {
+  const email = clientEmail(userId);
+  let client = await findClient(email);
+  if (operation === "status") {
+    if (!client) return { ok: true, state: "inactive" };
+    const active = client.enable === true && Number(client.expiryTime || 0) > Date.now();
+    return { ok: true, state: active ? "active" : "inactive", client: active ? { expires_at: Number(client.expiryTime) } : undefined };
+  }
+  if (operation === "deactivate") {
+    if (client) {
+      await xuiApiRequest(`/panel/api/clients/del/${encodeURIComponent(email)}`, { method: "POST" });
+    }
+    return { ok: true, state: "inactive" };
+  }
+  if (operation !== "activate") throw new Error("operation_not_allowed");
+  if (!client) client = await addClient(userId);
+  const expiryTime = Date.now() + leaseMs;
+  await updateClient(client, { enable: true, expiryTime });
+  const fresh = (await findClient(email)) || { ...client, expiryTime, enable: true };
+  const vless = await subscriptionFor(fresh);
+  return {
+    ok: true,
+    state: "active",
+    client: { expires_at: Number(fresh.expiryTime || expiryTime), vless, subscription: vless },
+  };
+}
+
+const server = createServer(async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  if (request.method !== "POST" || request.url !== "/v1/vpn") {
+    response.writeHead(404).end();
+    return;
+  }
+  try {
+    let body = "";
+    for await (const chunk of request) {
+      body += chunk;
+      if (body.length > 16 * 1024) throw new Error("request_too_large");
+    }
+    const input = JSON.parse(body);
+    const result = await operate(String(input.operation || ""), assertUserId(input.user_id));
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+  } catch (error) {
+    response.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: false, message: String(error?.message || "vpn_bridge_error") }));
+  }
+});
+
+await unlink(socketPath).catch(() => {});
+server.listen(socketPath, async () => {
+  await chmod(socketPath, 0o600);
+});
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+process.on("SIGINT", () => server.close(() => process.exit(0)));

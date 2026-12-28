@@ -22,6 +22,7 @@ import {
   User,
   Users,
   Wallet,
+  Wifi,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -126,6 +127,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Referral Program'),
             url: '/referral',
             icon: Gift,
+          },
+          {
+            title: t('VPN'),
+            url: '/vpn',
+            icon: Wifi,
           },
         ],
       },

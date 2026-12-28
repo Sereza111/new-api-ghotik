@@ -145,6 +145,7 @@ func processTokenData(info *relaycommon.RelayInfo, data string, responseTextBuil
 			return err
 		}
 		info.ObserveResponseModel(streamResponse.Model)
+		info.ObserveProviderServiceTier(common.StringToByteSlice(data))
 		return ProcessStreamResponse(streamResponse, responseTextBuilder, toolCount)
 	case relayconstant.RelayModeCompletions:
 		var streamResponse dto.CompletionsStreamResponse
@@ -171,6 +172,7 @@ func handleLastResponse(lastStreamData string, responseId *string, createAt *int
 	if err := common.Unmarshal(common.StringToByteSlice(lastStreamData), &lastStreamResponse); err != nil {
 		return err
 	}
+	info.ObserveProviderServiceTier(common.StringToByteSlice(lastStreamData))
 
 	*responseId = lastStreamResponse.Id
 	*createAt = lastStreamResponse.Created
