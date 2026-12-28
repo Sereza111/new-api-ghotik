@@ -75,6 +75,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"DELETE /api/user/playground/sessions/:id":      accessTokenSessionRule,
 	"GET /api/user/self":                            accessTokenScopeRule("profile:read"),
 	"GET /api/user/vpn/status":                      accessTokenScopeRule("profile:read"),
+	"GET /api/user/vpn/config":                      accessTokenScopeRule("profile:read"),
 	"POST /api/user/vpn/activate":                   accessTokenScopeRule("profile:write"),
 	"POST /api/user/vpn/deactivate":                 accessTokenScopeRule("profile:write"),
 	"GET /api/user/models":                          accessTokenScopeRule("profile:read"),

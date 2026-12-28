@@ -19,6 +19,14 @@ export async function getVPNStatus() {
   return response.data
 }
 
+export async function getVPNConfig() {
+  const response = await api.get<{
+    success: boolean
+    data: { vless: string; expires_at?: number }
+  }>('/api/user/vpn/config')
+  return response.data
+}
+
 export async function activateVPN() {
   const response = await api.post<{
     success: boolean

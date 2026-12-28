@@ -48,6 +48,32 @@ func GetVPNStatus(c *gin.Context) {
 	common.ApiSuccess(c, status)
 }
 
+func GetVPNConfig(c *gin.Context) {
+	userID := c.GetInt("id")
+	status, err := buildVPNStatus(c.Request.Context(), userID)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !status.Eligible {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "VPN доступен при расходах выше $5 за последние 30 дней", "data": status})
+		return
+	}
+	response, err := callVPNBridge(c.Request.Context(), "config", userID)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !response.OK || response.Client == nil || response.Client.Vless == "" {
+		common.ApiError(c, errors.New("VPN ещё не активирован"))
+		return
+	}
+	common.ApiSuccess(c, gin.H{
+		"vless":      response.Client.Vless,
+		"expires_at": response.Client.ExpiresAt,
+	})
+}
+
 func ActivateVPN(c *gin.Context) {
 	userID := c.GetInt("id")
 	status, err := buildVPNStatus(c.Request.Context(), userID)

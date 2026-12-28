@@ -114,6 +114,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/self", controller.GetSelf)
 				vpnRoute := selfRoute.Group("/vpn")
 				vpnRoute.GET("/status", controller.GetVPNStatus)
+				vpnRoute.GET("/config", controller.GetVPNConfig)
 				vpnRoute.POST("/activate", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), controller.ActivateVPN)
 				vpnRoute.POST("/deactivate", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), controller.DeactivateVPN)
 				selfRoute.GET("/models", controller.GetUserModels)

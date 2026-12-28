@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
 
-import { activateVPN, deactivateVPN, getVPNStatus } from './api'
+import { activateVPN, deactivateVPN, getVPNConfig, getVPNStatus } from './api'
 
 function money(value: number) {
   return `$${value.toFixed(2)}`
@@ -26,24 +26,36 @@ export function VPN() {
   const queryClient = useQueryClient()
   const { copyToClipboard } = useCopyToClipboard({ notify: false })
   const [revealed, setRevealed] = useState(false)
+  const [vless, setVless] = useState('')
   const statusQuery = useQuery({
     queryKey: ['vpn-status'],
     queryFn: async () => (await getVPNStatus()).data,
   })
   const activation = useMutation({
     mutationFn: activateVPN,
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setRevealed(false)
+      setVless(result.data.status.vless ?? '')
       await queryClient.invalidateQueries({ queryKey: ['vpn-status'] })
       toast.success(t('VPN access activated'))
     },
     onError: (error) => handleServerError(error, t('VPN activation failed')),
     meta: { errorToast: false },
   })
+  const config = useMutation({
+    mutationFn: getVPNConfig,
+    onSuccess: (result) => {
+      setVless(result.data.vless)
+      setRevealed(true)
+    },
+    onError: (error) => handleServerError(error, t('VPN link unavailable')),
+    meta: { errorToast: false },
+  })
   const deactivation = useMutation({
     mutationFn: deactivateVPN,
     onSuccess: async () => {
       setRevealed(false)
+      setVless('')
       await queryClient.invalidateQueries({ queryKey: ['vpn-status'] })
       toast.success(t('VPN access disabled'))
     },
@@ -160,7 +172,7 @@ export function VPN() {
               </div>
             </div>
           </section>
-          {status.active && status.vless && (
+          {status.active && (
             <section className='border-border bg-card rounded-2xl border p-5'>
               <div className='flex flex-wrap items-center justify-between gap-3'>
                 <div>
@@ -169,24 +181,34 @@ export function VPN() {
                     {t('Reveal the VLESS link only on a trusted device')}
                   </p>
                 </div>
-                <Button
-                  variant='outline'
-                  onClick={() => setRevealed((value) => !value)}
-                >
-                  {revealed ? t('Hide link') : t('Show link')}
-                </Button>
+                {vless ? (
+                  <Button
+                    variant='outline'
+                    onClick={() => setRevealed((value) => !value)}
+                  >
+                    {revealed ? t('Hide link') : t('Show link')}
+                  </Button>
+                ) : (
+                  <Button
+                    variant='outline'
+                    disabled={config.isPending}
+                    onClick={() => config.mutate()}
+                  >
+                    {config.isPending ? t('Loading') : t('Get connection link')}
+                  </Button>
+                )}
               </div>
-              {revealed && (
+              {revealed && vless && (
                 <div className='mt-4 flex gap-2'>
                   <code className='bg-muted min-w-0 flex-1 truncate rounded-lg p-3 text-xs'>
-                    {status.vless}
+                    {vless}
                   </code>
                   <Button
                     size='icon'
                     variant='outline'
                     aria-label={t('Copy')}
                     onClick={() => {
-                      void copyToClipboard(status.vless ?? '')
+                      void copyToClipboard(vless)
                       toast.success(t('Copied'))
                     }}
                   >

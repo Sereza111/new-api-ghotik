@@ -145,6 +145,17 @@ async function operate(operation, userId) {
     const active = client.enable === true && Number(client.expiryTime || 0) > Date.now();
     return { ok: true, state: active ? "active" : "inactive", client: active ? { expires_at: Number(client.expiryTime) } : undefined };
   }
+  if (operation === "config") {
+    if (!client) return { ok: false, state: "inactive", message: "VPN ещё не активирован" };
+    const active = client.enable === true && Number(client.expiryTime || 0) > Date.now();
+    if (!active) return { ok: false, state: "inactive", message: "VPN ещё не активирован" };
+    const vless = await subscriptionFor(client);
+    return {
+      ok: true,
+      state: "active",
+      client: { expires_at: Number(client.expiryTime), vless, subscription: vless },
+    };
+  }
   if (operation === "deactivate") {
     if (client) {
       await xuiApiRequest(`/panel/api/clients/del/${encodeURIComponent(email)}`, { method: "POST" });
