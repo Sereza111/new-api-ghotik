@@ -37,6 +37,7 @@ RUN apt-get update \
 
 COPY --from=builder2 /build/new-api /
 COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
+COPY controller/codex_catalog/LICENSE controller/codex_catalog/NOTICE /licenses/codex/
 EXPOSE 3000
 WORKDIR /data
 ENTRYPOINT ["/new-api"]

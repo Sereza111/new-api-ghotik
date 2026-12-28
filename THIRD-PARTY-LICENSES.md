@@ -6,6 +6,15 @@ It is an engineering compliance artifact and should be kept with Docker images, 
 Scope: direct dependencies from `go.mod` (including the in-repo `relaykit` and `tokenkit` modules), `web/package.json`, and `electron/package.json`.
 Transitive dependencies should be audited before a final external release.
 
+## Codex model catalog
+
+OpenAI Codex, Copyright 2025 OpenAI, Apache-2.0.
+The [original models.json](https://github.com/openai/codex/blob/58db1030a834c38de5405f51aea4202bf8c7a221/codex-rs/models-manager/models.json)
+from `rust-v0.180.0-alpha.5` is embedded without edits. The API filters its
+entries by access and client version, removes upgrade prompts and overrides
+service tiers at request time. The upstream license and notices accompany the
+snapshot in `controller/codex_catalog/` and the image in `/licenses/codex/`.
+
 ## Media assets
 
 `web/public/service-status-moon.webp` is a custom shaded render of the LROC

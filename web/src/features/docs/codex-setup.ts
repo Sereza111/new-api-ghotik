@@ -43,6 +43,13 @@ export function getCodexSetup(
   const authPath = isWindows
     ? '%USERPROFILE%\\.codex\\auth.json'
     : '~/.codex/auth.json'
+  const selectedModel = model || CODEX_EXAMPLE_MODEL
+  // Keep the manual setup usable for custom aliases outside the GPT catalog.
+  const catalog = /^gpt-\d+(?:\.\d+)?-(?:astra|sol|luna|terra)$/.test(
+    selectedModel
+  )
+    ? `model_catalog_url = ${JSON.stringify(`${baseUrl.replace(/\/+$/, '')}/codex/models`)}\n`
+    : ''
 
   return {
     configPath,
@@ -51,12 +58,13 @@ export function getCodexSetup(
       {
         filename: configPath,
         snippet: `model_provider = "vl_api"
-model = ${JSON.stringify(model || CODEX_EXAMPLE_MODEL)}
+model = ${JSON.stringify(selectedModel)}
+service_tier = "default"
 
 [model_providers.vl_api]
 name = "VL API"
 base_url = ${JSON.stringify(baseUrl)}
-wire_api = "responses"
+${catalog}wire_api = "responses"
 requires_openai_auth = true`,
       },
       {

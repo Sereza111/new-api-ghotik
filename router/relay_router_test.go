@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -89,6 +90,89 @@ func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
 				assert.Equal(t, test.expectedObject, payload["object"])
 			}
 		})
+	}
+}
+
+func TestCodexModelCatalog(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, i18n.Init())
+	oldSelfUse := operation_setting.SelfUseModeEnabled
+	operation_setting.SelfUseModeEnabled = true
+	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
+	user := model.User{Username: "catalog-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100}
+	require.NoError(t, model.DB.Create(&user).Error)
+	require.NoError(t, model.DB.Create(&[]model.Token{
+		{UserId: user.Id, Key: "catalogall", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: -1},
+		{UserId: user.Id, Key: "cataloglimited", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: -1,
+			ModelLimitsEnabled: true, ModelLimits: "gpt-6.2-sol,gpt-6.2-astra"},
+		{UserId: user.Id, Key: "catalogexpired", Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: 1},
+	}).Error)
+	require.NoError(t, model.DB.Create(&[]model.Ability{
+		{Group: "default", Model: "gpt-6.2-sol", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "gpt-6.3-astra", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "gpt-6-sol", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "gpt-6-luna", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "gpt-image-2", ChannelId: 1, Enabled: true},
+		{Group: "vip", Model: "gpt-6.2-astra", ChannelId: 2, Enabled: true},
+	}).Error)
+	engine := gin.New()
+	SetRelayRouter(engine)
+	fetch := func(key, query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/v1/codex/models"+query, nil)
+		if key != "" {
+			r.Header.Set("Authorization", "Bearer "+key)
+		}
+		engine.ServeHTTP(w, r)
+		return w
+	}
+	for _, key := range []string{"", "cataloginvalid", "catalogexpired"} {
+		assert.Equal(t, http.StatusUnauthorized, fetch(key, "?key=catalogall").Code)
+	}
+	assert.Equal(t, http.StatusBadRequest, fetch("catalogall", "?client_version=bad").Code)
+	for _, tc := range []struct {
+		key, query string
+		want       []string
+	}{
+		{"catalogall", "?client_version=0.180.0", []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-6-luna"}},
+		{"cataloglimited", "", []string{"gpt-6.2-sol"}},
+		{"catalogall", "?client_version=0.166.0", []string{"gpt-6.2-sol", "gpt-6-sol", "gpt-6-luna"}},
+		{"cataloglimited", "?client_version=0.155.0", []string{}},
+	} {
+		w := fetch(tc.key, tc.query)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+		assert.Contains(t, w.Header().Values("Vary"), "Authorization")
+		var payload struct {
+			Models []struct {
+				Slug    string `json:"slug"`
+				Default any    `json:"default_service_tier"`
+				Tiers   []struct {
+					ID string `json:"id"`
+				} `json:"service_tiers"`
+				Reasons  []any          `json:"supported_reasoning_levels"`
+				Messages map[string]any `json:"model_messages"`
+			} `json:"models"`
+		}
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &payload))
+		require.NotNil(t, payload.Models)
+		got := make([]string, 0, len(payload.Models))
+		for _, m := range payload.Models {
+			got = append(got, m.Slug)
+			assert.Nil(t, m.Default, m.Slug)
+			assert.NotEmpty(t, m.Reasons, m.Slug)
+			assert.NotEmpty(t, m.Messages, m.Slug)
+			var tiers []string
+			for _, tier := range m.Tiers {
+				tiers = append(tiers, tier.ID)
+			}
+			if m.Slug == "gpt-6.2-sol" {
+				assert.Equal(t, []string{"priority", "ultrafast"}, tiers)
+			} else {
+				assert.Equal(t, []string{"priority"}, tiers)
+			}
+		}
+		assert.Equal(t, tc.want, got)
 	}
 }
 

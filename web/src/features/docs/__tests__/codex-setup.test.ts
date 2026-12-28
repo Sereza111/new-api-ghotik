@@ -26,9 +26,29 @@ it('uses the explicitly selected model and escapes values in the copied configur
   const setup = getCodexSetup('https://example.com/v1', 'unix', 'model"\\name')
   expect(setup.files[0].snippet).toContain('model = "model\\"\\\\name"')
   expect(setup.files[0].snippet).toContain('[model_providers.vl_api]')
+  expect(setup.files[0].snippet).not.toContain('model_catalog_url')
 })
 
 describe('Codex setup guide', () => {
+  it.each(['windows', 'unix'] as const)(
+    'discovers speeds on the same gateway and defaults to standard on %s',
+    (platform) => {
+      const { files } = getCodexSetup(
+        'https://host.test/gateway/v1/',
+        platform,
+        'gpt-6.3-astra'
+      )
+      const [root, provider] = files[0].snippet.split(
+        '[model_providers.vl_api]'
+      )
+      expect(root).toContain('service_tier = "default"')
+      expect(provider).toContain(
+        'model_catalog_url = "https://host.test/gateway/v1/codex/models"'
+      )
+      expect(files[0].snippet).not.toContain('model_catalog_json')
+    }
+  )
+
   it('uses the Responses provider, production base URL, and default model', () => {
     const setup = getCodexSetup('https://new-api.yozik.ru/v1', 'windows')
 
@@ -37,6 +57,9 @@ describe('Codex setup guide', () => {
       'base_url = "https://new-api.yozik.ru/v1"'
     )
     expect(setup.files[0]?.snippet).toContain('wire_api = "responses"')
+    expect(setup.files[0]?.snippet).toContain(
+      'model_catalog_url = "https://new-api.yozik.ru/v1/codex/models"'
+    )
     expect(setup.files[0]?.snippet).toContain('requires_openai_auth = true')
     expect(setup.files[0]?.snippet).not.toContain('env_key')
   })
