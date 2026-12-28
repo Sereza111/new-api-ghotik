@@ -202,6 +202,12 @@ function BillingBreakdown(props: {
           value: other.requested_service_tier,
         })
       }
+      if (other.forwarded_service_tier) {
+        rows.push({
+          label: t('Forwarded service tier'),
+          value: other.forwarded_service_tier,
+        })
+      }
       if (other.provider_service_tier) {
         rows.push({
           label: t('Provider service tier'),

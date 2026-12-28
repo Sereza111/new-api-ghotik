@@ -91,16 +91,15 @@ func DeactivateVPN(c *gin.Context) {
 }
 
 type vpnStatus struct {
-	Eligible       bool    `json:"eligible"`
-	Active         bool    `json:"active"`
-	Configured     bool    `json:"configured"`
-	SpendUSD       float64 `json:"spend_usd"`
-	ThresholdUSD   float64 `json:"threshold_usd"`
-	WindowDays     int     `json:"window_days"`
-	ExpiresAt      int64   `json:"expires_at,omitempty"`
-	Subscription   string  `json:"subscription,omitempty"`
-	Vless          string  `json:"vless,omitempty"`
-	EligibilityEnd int64   `json:"eligibility_end"`
+	Eligible     bool    `json:"eligible"`
+	Active       bool    `json:"active"`
+	Configured   bool    `json:"configured"`
+	SpendUSD     float64 `json:"spend_usd"`
+	ThresholdUSD float64 `json:"threshold_usd"`
+	WindowDays   int     `json:"window_days"`
+	ExpiresAt    int64   `json:"expires_at,omitempty"`
+	Subscription string  `json:"subscription,omitempty"`
+	Vless        string  `json:"vless,omitempty"`
 }
 
 func buildVPNStatus(ctx context.Context, userID int) (vpnStatus, error) {
@@ -110,18 +109,23 @@ func buildVPNStatus(ctx context.Context, userID int) (vpnStatus, error) {
 	}
 	spend := float64(quota) / common.QuotaPerUnit
 	status := vpnStatus{
-		Eligible:       spend > vpnThresholdUSD,
-		Configured:     os.Getenv("VL_VPN_BRIDGE_SOCKET") != "",
-		SpendUSD:       math.Max(spend, 0),
-		ThresholdUSD:   vpnThresholdUSD,
-		WindowDays:     30,
-		EligibilityEnd: time.Now().Add(vpnSpendWindow).Unix(),
+		Eligible:     spend > vpnThresholdUSD,
+		Configured:   os.Getenv("VL_VPN_BRIDGE_SOCKET") != "",
+		SpendUSD:     math.Max(spend, 0),
+		ThresholdUSD: vpnThresholdUSD,
+		WindowDays:   30,
 	}
 	if status.Configured {
 		bridge, bridgeErr := callVPNBridge(ctx, "status", userID)
 		if bridgeErr == nil && bridge.OK && bridge.Client != nil {
-			status.Active = true
-			status.ExpiresAt = bridge.Client.ExpiresAt
+			if status.Eligible {
+				status.Active = true
+				status.ExpiresAt = bridge.Client.ExpiresAt
+			} else {
+				// Revoke on the next authenticated status check when the rolling
+				// 30-day spend condition is no longer met.
+				_, _ = callVPNBridge(ctx, "deactivate", userID)
+			}
 		}
 	}
 	return status, nil

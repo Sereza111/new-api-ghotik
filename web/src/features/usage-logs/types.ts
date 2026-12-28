@@ -116,6 +116,7 @@ export interface ToolSurchargeItem {
 
 export interface LogOtherData {
   requested_service_tier?: string
+  forwarded_service_tier?: string
   effective_service_tier?: string
   provider_service_tier?: string
   service_tier_multiplier?: number
