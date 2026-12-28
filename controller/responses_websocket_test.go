@@ -527,6 +527,73 @@ func assertResponsesWSAccounting(t *testing.T, fixture *responsesWSBillingTest, 
 	assert.Equal(t, charged, fixture.user.UsedQuota)
 }
 
+func TestCodexSpeedModelAccounting(t *testing.T) {
+	const base = "gpt-6-astra"
+	const terminal = `{"type":"response.completed","response":{"id":"resp_%d","status":"completed","model":"gpt-6-astra","output":[],"usage":{"input_tokens":100,"output_tokens":10,"total_tokens":110}}}`
+	type selection struct {
+		Model string `json:"model"`
+		Tier  string `json:"service_tier"`
+	}
+	received := make(chan selection, 4)
+	fixture := newResponsesWSBillingTest(t, `tier("base",p*2)`, func(ws *websocket.Conn, _ *http.Request) {
+		for i := 1; ; i++ {
+			_, raw, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			var request selection
+			if !assert.NoError(t, common.Unmarshal(raw, &request)) {
+				return
+			}
+			received <- request
+			if !assert.NoError(t, ws.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf(terminal, i)))) {
+				return
+			}
+		}
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"gpt-6-astra":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"gpt-6-astra":"tier(\"base\",p*2)"}`,
+	}))
+	require.NoError(t, model.DB.Model(fixture.channel).Update("models", base).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{ChannelId: fixture.channel.Id, Model: base, Group: "default", Enabled: true}).Error)
+	require.NoError(t, model.DB.Model(fixture.token).Updates(map[string]any{"model_limits_enabled": true, "model_limits": base}).Error)
+	for _, tc := range []struct{ body, tier string }{
+		{`{"type":"response.create","model":"gpt-6-astra-vl-fast-x2","input":"a"}`, "priority"},
+		{`{"type":"response.create","response":{"model":"gpt-6-astra-vl-ultrafast-x6","input":"b","previous_response_id":"resp_1"}}`, "ultrafast"},
+		{`{"type":"response.create","model":"gpt-6-astra","input":"c","previous_response_id":"resp_2"}`, ""},
+	} {
+		require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(tc.body)))
+		event := readResponsesWSTestEvent(t, fixture.client)
+		require.Equal(t, "response.completed", event["type"], "%v", event)
+		assert.Equal(t, selection{Model: base, Tier: tc.tier}, <-received)
+	}
+	fixture.httpUpstream = func(w http.ResponseWriter, r *http.Request) {
+		var request selection
+		if !assert.NoError(t, common.DecodeJson(r.Body, &request)) {
+			return
+		}
+		received <- request
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", fmt.Sprintf(terminal, 4))
+	}
+	req, err := http.NewRequest(http.MethodPost, fixture.gatewayURL+"/v1/responses", strings.NewReader(`{"model":"gpt-6-astra-vl-fast-x2","service_tier":"priority","input":"d","stream":true}`))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer sk-"+fixture.token.Key)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 4 * time.Second}).Do(req)
+	require.NoError(t, err)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, res.Body.Close())
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode, "%s", body)
+	require.Contains(t, string(body), "response.completed")
+	<-fixture.httpDone
+	assert.Equal(t, selection{Model: base, Tier: "priority"}, <-received)
+	// No double charge for a matching explicit tier and no sticky WS speed.
+	assertResponsesWSAccounting(t, fixture, []int{200, 600, 100, 200})
+}
+
 func TestResponsesWebSocketReusesConnectionAndSettlesEachRequest(t *testing.T) {
 	type upstreamRequest struct {
 		Authorization      string

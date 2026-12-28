@@ -7,12 +7,14 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -117,6 +119,7 @@ func TestCodexModelCatalog(t *testing.T) {
 	}).Error)
 	engine := gin.New()
 	SetRelayRouter(engine)
+	SetTaskPluginProtocolRouter(engine)
 	fetch := func(key, query string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/v1/codex/models"+query, nil)
@@ -130,6 +133,18 @@ func TestCodexModelCatalog(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, fetch(key, "?key=catalogall").Code)
 	}
 	assert.Equal(t, http.StatusBadRequest, fetch("catalogall", "?client_version=bad").Code)
+	// Direct use of an alias must not grant access to a model hidden from
+	// the catalog. Check the real plugin dispatch and compaction routes.
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact"} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"gpt-6.3-astra-vl-fast-x2","input":"test"}`))
+		r.Header.Set("Authorization", "Bearer cataloglimited")
+		r.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(w, r)
+		assert.Equal(t, http.StatusForbidden, w.Code, path)
+		assert.Contains(t, w.Body.String(), "gpt-6.3-astra")
+		assert.NotContains(t, w.Body.String(), "-vl-fast")
+	}
 	for _, tc := range []struct {
 		key, query string
 		want       []string
@@ -145,9 +160,12 @@ func TestCodexModelCatalog(t *testing.T) {
 		assert.Contains(t, w.Header().Values("Vary"), "Authorization")
 		var payload struct {
 			Models []struct {
-				Slug    string `json:"slug"`
-				Default any    `json:"default_service_tier"`
-				Tiers   []struct {
+				Slug       string   `json:"slug"`
+				Label      string   `json:"display_name"`
+				Priority   int      `json:"priority"`
+				Additional []string `json:"additional_speed_tiers"`
+				Default    any      `json:"default_service_tier"`
+				Tiers      []struct {
 					ID string `json:"id"`
 				} `json:"service_tiers"`
 				Reasons  []any          `json:"supported_reasoning_levels"`
@@ -156,12 +174,34 @@ func TestCodexModelCatalog(t *testing.T) {
 		}
 		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &payload))
 		require.NotNil(t, payload.Models)
+		var shortcuts []string
 		got := make([]string, 0, len(payload.Models))
+		ultra := relaycommon.UltraFastRate("gpt-6.2-sol", time.Now())
+		var expected []string
+		for _, base := range tc.want {
+			expected = append(expected, base+"-vl-fast-x2")
+			if base == "gpt-6.2-sol" {
+				expected = append(expected, fmt.Sprintf("%s-vl-ultrafast-x%d", base, ultra))
+			}
+		}
 		for _, m := range payload.Models {
-			got = append(got, m.Slug)
 			assert.Nil(t, m.Default, m.Slug)
 			assert.NotEmpty(t, m.Reasons, m.Slug)
 			assert.NotEmpty(t, m.Messages, m.Slug)
+			if strings.Contains(m.Slug, "-vl-") {
+				shortcuts = append(shortcuts, m.Slug)
+				assert.Empty(t, m.Tiers)
+				assert.Empty(t, m.Additional)
+				assert.Greater(t, m.Priority, 11)
+				if strings.Contains(m.Slug, "-ultrafast-") {
+					assert.Equal(t, fmt.Sprintf("6.2 Sol · ⚡ UltraFast ×%d", ultra), m.Label)
+				} else {
+					assert.Contains(t, m.Label, " · ⚡ Fast ×2")
+				}
+				continue
+			}
+			assert.Empty(t, shortcuts, "a shortcut must never precede a standard model")
+			got = append(got, m.Slug)
 			var tiers []string
 			for _, tier := range m.Tiers {
 				tiers = append(tiers, tier.ID)
@@ -173,6 +213,7 @@ func TestCodexModelCatalog(t *testing.T) {
 			}
 		}
 		assert.Equal(t, tc.want, got)
+		assert.Equal(t, expected, shortcuts)
 	}
 }
 

@@ -48,10 +48,11 @@ type responsesWSCreateEvent struct {
 }
 
 type responsesWSCreateRequest struct {
-	Request  dto.OpenAIResponsesRequest
-	Body     []byte
-	Generate common.RawMessage
-	StreamID string
+	Request    dto.OpenAIResponsesRequest
+	Body       []byte
+	Generate   common.RawMessage
+	StreamID   string
+	PresetTime time.Time
 }
 
 type responsesWSErrorEvent struct {
@@ -269,7 +270,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		return apiErr
 	}
 	common.SetContextKey(c, appconstant.ContextKeyOriginalModel, modelName)
-	common.SetContextKey(c, appconstant.ContextKeyRequestStartTime, time.Now())
+	if !create.PresetTime.IsZero() {
+		started = create.PresetTime
+	}
+	common.SetContextKey(c, appconstant.ContextKeyRequestStartTime, started)
 	service.GetChannelConstraints(c).AddFilter(appdto.ChannelFilter{Kind: appdto.FilterRequestPath, RequestPath: c.Request.URL.Path})
 
 	if s.lockedChannelID != 0 {
@@ -829,6 +833,28 @@ func normalizeResponsesWSCreateEvent(message []byte, event responsesWSCreateEven
 	var raw map[string]common.RawMessage
 	if err := common.Unmarshal(source, &raw); err != nil {
 		return create, err
+	}
+	// Resolve each response.create independently, including legacy envelopes.
+	// Never carry the previous frame's speed over to another turn.
+	if modelJSON := raw["model"]; len(modelJSON) != 0 {
+		var model string
+		if err := common.Unmarshal(modelJSON, &model); err != nil {
+			return create, err
+		}
+		now := time.Now()
+		base, tier, err := relaycommon.ResolveCodexSpeed(model, source, now)
+		if err != nil {
+			return create, err
+		}
+		if tier != "" {
+			create.PresetTime = now
+			if raw["model"], err = common.Marshal(base); err != nil {
+				return create, err
+			}
+			if raw["service_tier"], err = common.Marshal(tier); err != nil {
+				return create, err
+			}
+		}
 	}
 	if len(event.Request) > 0 {
 		if len(create.Generate) == 0 {

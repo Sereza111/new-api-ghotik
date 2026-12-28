@@ -71,6 +71,29 @@ func TestSpeedTariffSettlement(t *testing.T) {
 		})
 	}
 }
+func TestCodexSpeedPriceChange(t *testing.T) {
+	cutover := time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		id    string
+		when  time.Time
+		valid bool
+	}{
+		{"gpt-6.2-sol-vl-ultrafast-x3", cutover.Add(-time.Nanosecond), true},
+		{"gpt-6.2-sol-vl-ultrafast-x3", cutover, false},
+		{"gpt-6.2-sol-vl-ultrafast-x6", cutover.Add(-time.Nanosecond), false},
+		{"gpt-6.2-sol-vl-ultrafast-x6", cutover, true},
+	} {
+		base, tier, err := relaycommon.ResolveCodexSpeed(tc.id, []byte(`{"model":"`+tc.id+`"}`), tc.when)
+		if !tc.valid {
+			require.Error(t, err)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, "gpt-6.2-sol", base)
+		require.Equal(t, "ultrafast", tier)
+	}
+}
+
 func TestSpeedTariffBoundaries(t *testing.T) {
 	info := &relaycommon.RelayInfo{Request: &dto.OpenAIResponsesRequest{ServiceTier: "ultrafast"}}
 	for _, expr := range []string{`tier("base",p)*(param("service_tier")=="ultrafast"?4:1)`, `tier("base",p)`} {

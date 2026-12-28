@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 type ModelRequest struct {
@@ -121,7 +123,10 @@ func Distribute() func(c *gin.Context) {
 				return
 			}
 		}
-		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
+		// A priced Codex choice has already pinned its tariff timestamp.
+		if common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime).IsZero() {
+			common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
+		}
 		SetupContextForSelectedChannel(c, channel, modelRequest.Model)
 		c.Next()
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
@@ -297,6 +302,38 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 	group, err := getJSONStringValue(values[1], "group")
 	if err != nil {
 		return nil, err
+	}
+
+	// Resolve before the plugin router caches the model and checks model
+	// access. Retries and passthrough must see the same JSON body.
+	isResponses := c.Request.URL.Path == "/v1/responses" || c.Request.URL.Path == "/v1/responses/compact"
+	if isResponses && c.Request.Method == http.MethodPost && strings.Contains(model, "-vl-") {
+		now := time.Now()
+		base, tier, err := relaycommon.ResolveCodexSpeed(model, requestBody, now)
+		if err != nil {
+			return nil, err
+		}
+		if tier != "" {
+			patched, err := sjson.SetBytes(requestBody, "model", base)
+			if err != nil {
+				return nil, err
+			}
+			patched, err = sjson.SetBytes(patched, "service_tier", tier)
+			if err != nil {
+				return nil, err
+			}
+			storage, err = common.CreateBodyStorage(patched)
+			if err != nil {
+				return nil, err
+			}
+			common.CleanupBodyStorage(c)
+			c.Set(common.KeyBodyStorage, storage)
+			c.Set(common.KeyRequestBody, nil)
+			c.Request.ContentLength = int64(len(patched))
+			c.Request.Header.Del("Content-Length")
+			common.SetContextKey(c, constant.ContextKeyRequestStartTime, now)
+			model = base
+		}
 	}
 
 	if _, seekErr := storage.Seek(0, io.SeekStart); seekErr != nil {

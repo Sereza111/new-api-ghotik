@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,9 +24,11 @@ import (
 var codexCatalogJSON []byte
 
 type codexModelTemplate struct {
-	slug    string
-	minimum *version.Version
-	record  map[string]any
+	slug     string
+	label    string
+	priority int
+	minimum  *version.Version
+	record   map[string]any
 }
 
 var codexTemplates = sync.OnceValues(func() ([]codexModelTemplate, error) {
@@ -46,12 +49,20 @@ var codexTemplates = sync.OnceValues(func() ([]codexModelTemplate, error) {
 		if err != nil {
 			return nil, err
 		}
+		displayName, ok := record["display_name"].(string)
+		priority, hasPriority := record["priority"].(float64)
+		if !ok || !hasPriority {
+			return nil, fmt.Errorf("invalid Codex label or priority for %s", slug)
+		}
 		// In particular, the bundled 6 Sol and Luna presets default to priority.
 		// No VL model may select a paid speed or promote another route implicitly.
 		record["default_service_tier"] = nil
 		record["upgrade"] = nil
 		record["availability_nux"] = nil
-		result = append(result, codexModelTemplate{slug: slug, minimum: v, record: record})
+		result = append(result, codexModelTemplate{
+			slug: slug, minimum: v, record: record, priority: int(priority),
+			label: strings.ReplaceAll(strings.TrimPrefix(displayName, "GPT-"), "-", " "),
+		})
 	}
 	return result, nil
 })
@@ -80,23 +91,33 @@ func ListCodexModels(c *gin.Context) {
 	}
 	now := time.Now()
 	models := make([]map[string]any, 0, len(templates))
+	var shortcuts []map[string]any
 	for _, m := range templates {
 		if !slices.Contains(names, m.slug) || (client != nil && client.LessThan(m.minimum)) {
 			continue
 		}
 		record := maps.Clone(m.record)
-		speeds := []string{"fast"}
-		tiers := []gin.H{{"id": "priority", "name": "Fast", "description": "VL API · ×2"}}
-		if multiplier := relaycommon.UltraFastRate(m.slug, now); multiplier > 0 {
-			speeds = append(speeds, "ultrafast")
-			tiers = append(tiers, gin.H{
-				"id": "ultrafast", "name": "Ultrafast",
-				"description": fmt.Sprintf("VL API · ×%d", multiplier),
-			})
+		var speeds []string
+		var tiers []gin.H
+		for i, speed := range relaycommon.CodexSpeeds(m.slug, now) {
+			speeds = append(speeds, strings.ToLower(speed.Name))
+			tiers = append(tiers, gin.H{"id": speed.Tier, "name": speed.Name, "description": fmt.Sprintf("VL API · ×%d", speed.Multiplier)})
+
+			// Desktop hides the native speed selector for API-key sessions.
+			// Preserve the base model's tools/efforts, but never offer another
+			// speed on top of a shortcut or promote one to the default.
+			shortcut := maps.Clone(m.record)
+			shortcut["slug"] = speed.Slug(m.slug)
+			shortcut["display_name"] = fmt.Sprintf("%s · ⚡ %s ×%d", m.label, speed.Name, speed.Multiplier)
+			shortcut["description"] = fmt.Sprintf("VL API · %s · %s · ×%d", m.slug, speed.Name, speed.Multiplier)
+			shortcut["priority"] = 100 + 2*m.priority + i
+			shortcut["additional_speed_tiers"] = []string{}
+			shortcut["service_tiers"] = []gin.H{}
+			shortcuts = append(shortcuts, shortcut)
 		}
 		record["additional_speed_tiers"] = speeds
 		record["service_tiers"] = tiers
 		models = append(models, record)
 	}
-	c.JSON(http.StatusOK, gin.H{"models": models})
+	c.JSON(http.StatusOK, gin.H{"models": append(models, shortcuts...)})
 }

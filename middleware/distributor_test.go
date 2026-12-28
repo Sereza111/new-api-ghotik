@@ -338,6 +338,52 @@ func TestTokenModelLimitAllowsLegacyAliasAndModifierVariant(t *testing.T) {
 // /v1/tools/search and /v1/tools/fetch always route and bill by the DeepSeek
 // routing names. A model named in the body is ignored: a chat model there
 // would price the call at zero tokens.
+func TestCodexSpeedRewritesOnlyResponses(t *testing.T) {
+	const payload = `{"model":"gpt-6.2-sol-vl-fast-x2","service_tier":"fast","input":[{"model":"demo","service_tier":"ultrafast"}],"store":false,"unknown":0}`
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/chat/completions"} {
+		t.Run(path, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(payload))
+			c.Request.Header.Set("Content-Type", "application/json; charset=utf-8")
+			t.Cleanup(func() { common.CleanupBodyStorage(c) })
+			for range 2 {
+				m, err := getModelFromRequest(c)
+				require.NoError(t, err)
+				body, err := io.ReadAll(c.Request.Body)
+				require.NoError(t, err)
+				assert.Equal(t, int64(len(body)), c.Request.ContentLength)
+				if path == "/v1/chat/completions" {
+					assert.Equal(t, "gpt-6.2-sol-vl-fast-x2", m.Model)
+					assert.Equal(t, payload, string(body))
+					continue
+				}
+				assert.Equal(t, "gpt-6.2-sol", m.Model)
+				assert.JSONEq(t, `{"model":"gpt-6.2-sol","service_tier":"priority","input":[{"model":"demo","service_tier":"ultrafast"}],"store":false,"unknown":0}`, string(body))
+			}
+		})
+	}
+}
+
+func TestCodexSpeedRejectsAmbiguousRequests(t *testing.T) {
+	for _, payload := range []string{
+		`{"model":"gpt-6.3-astra-vl-ultrafast-x6"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x1"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x2","service_tier":"default"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x2","service_tier":"ultrafast"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x2","service_tier":"priority","service_tier":"priority"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x2","SERVICE_TIER":"default"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x2","Model":"gpt-6.3-astra"}`,
+		`{"model":"gpt-6.2-sol-vl-fast-x2","service\u005ftier":"priority"}`,
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		_, err := getModelFromRequest(c)
+		assert.Error(t, err, payload)
+		common.CleanupBodyStorage(c)
+	}
+}
+
 func TestGetModelRequestAssignsDeepSeekToolRoutingNames(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct{ path, body, want string }{
