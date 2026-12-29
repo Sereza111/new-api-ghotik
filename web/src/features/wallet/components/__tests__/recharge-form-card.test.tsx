@@ -63,10 +63,6 @@ function renderCard(paymentType: string) {
         paymentType={paymentType}
         onPaymentMethodSelect={vi.fn()}
         paymentLoading={null}
-        redemptionCode=''
-        onRedemptionCodeChange={vi.fn()}
-        onRedeem={vi.fn()}
-        redeeming={false}
       />
     </I18nextProvider>
   )

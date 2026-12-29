@@ -349,6 +349,9 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			redemptionRoute.GET("/", controller.GetAllRedemptions)
 			redemptionRoute.GET("/search", controller.SearchRedemptions)
+			redemptionRoute.GET("/promos", controller.GetPromoCodes)
+			redemptionRoute.POST("/promos", controller.AddPromoCode)
+			redemptionRoute.PUT("/promos/:id", controller.SetPromoCodeActive)
 			redemptionRoute.GET("/:id", controller.GetRedemption)
 			redemptionRoute.POST("/", controller.AddRedemption)
 			redemptionRoute.POST("/batch", controller.DeleteRedemptionBatch)

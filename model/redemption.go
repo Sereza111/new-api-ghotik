@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -134,10 +135,11 @@ func GetRedemptionById(id int) (*Redemption, error) {
 }
 
 func Redeem(key string, userId int) (quota int, err error) {
+	key = strings.TrimSpace(key)
 	if key == "" {
 		return 0, errors.New("redemption code not provided")
 	}
-	if userId == 0 {
+	if userId <= 0 {
 		return 0, errors.New("invalid user id")
 	}
 	redemption := &Redemption{}
@@ -147,6 +149,12 @@ func Redeem(key string, userId int) (quota int, err error) {
 		keyCol = `"key"`
 	}
 	common.RandomSleep()
+	if promoCodePattern.MatchString(key) {
+		quota, err = redeemPromoCode(strings.ToLower(key), userId)
+		if !errors.Is(err, errNotPromoCode) {
+			return quota, err
+		}
+	}
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		err := lockForUpdate(tx).Where(keyCol+" = ?", key).First(redemption).Error
 		if err != nil {
@@ -183,6 +191,31 @@ func Redeem(key string, userId int) (quota int, err error) {
 	syncCreditUserQuotaCache(userId, redemption.Quota, common.LogText("redemption"))
 	RecordLog(userId, LogTypeTopup, common.NewMessage("Topped up {{quota}} with a redemption code, code ID {{id}}", map[string]any{"quota": logger.FormatQuota(redemption.Quota), "id": redemption.Id}))
 	return redemption.Quota, nil
+}
+
+const MaxRedemptionBatch = 1000
+
+// Commit the entire issuance before the operator receives any usable keys.
+func CreateRedemptionBatch(userId int, name string, quota int, expiredTime int64, count int) ([]string, error) {
+	if count < 1 || count > MaxRedemptionBatch || quota <= 0 || userId <= 0 {
+		return nil, errors.New("invalid redemption batch")
+	}
+	if err := common.ValidateWalletQuota(quota); err != nil {
+		return nil, err
+	}
+	now := common.GetTimestamp()
+	keys := make([]string, count)
+	rows := make([]Redemption, count)
+	for i := range count {
+		keys[i] = common.GetUUID()
+		rows[i] = Redemption{UserId: userId, Name: name, Key: keys[i], CreatedTime: now, Quota: quota, ExpiredTime: expiredTime}
+	}
+	if err := DB.Transaction(func(tx *gorm.DB) error {
+		return tx.CreateInBatches(&rows, 80).Error
+	}); err != nil {
+		return nil, err
+	}
+	return keys, nil
 }
 
 func (redemption *Redemption) Insert() error {

@@ -37,6 +37,22 @@ export const redemptionSchema = z.object({
 
 export type Redemption = z.infer<typeof redemptionSchema>
 
+export interface PromoCodeInput {
+  code: string
+  quota: number
+  expired_time: number
+  max_claims: number
+  max_account_age_days: number
+}
+
+export interface PromoCode extends PromoCodeInput {
+  id: number
+  created_by: number
+  created_at: number
+  claimed_count: number
+  active: boolean
+}
+
 // ============================================================================
 // API Request/Response Types
 // ============================================================================

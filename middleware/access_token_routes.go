@@ -245,6 +245,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/token/batch/keys": accessTokenScopeRule("api_key:reveal"),
 
 	// router/api-router.go: /api/redemption
+	"GET /api/redemption/promos":     accessTokenScopeRule("redemption:read"),
+	"POST /api/redemption/promos":    accessTokenScopeRule("redemption:write"),
+	"PUT /api/redemption/promos/:id": accessTokenScopeRule("redemption:write"),
 	"GET /api/redemption/":           accessTokenScopeRule("redemption:read"),
 	"GET /api/redemption/search":     accessTokenScopeRule("redemption:read"),
 	"GET /api/redemption/:id":        accessTokenScopeRule("redemption:read"),

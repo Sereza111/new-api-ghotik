@@ -20,8 +20,10 @@ import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { Wallet } from '@/features/wallet'
+import { promoCodePattern } from '@/lib/promo-link'
 
 const walletSearchSchema = z.object({
+  promo: z.string().regex(promoCodePattern).optional().catch(undefined),
   show_history: z.boolean().optional(),
 })
 
@@ -31,6 +33,6 @@ export const Route = createFileRoute('/_authenticated/wallet/')({
 })
 
 function RouteComponent() {
-  const { show_history } = Route.useSearch()
-  return <Wallet initialShowHistory={show_history} />
+  const { show_history, promo } = Route.useSearch()
+  return <Wallet initialShowHistory={show_history} initialPromo={promo} />
 }

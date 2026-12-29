@@ -80,8 +80,8 @@ func AddRedemption(c *gin.Context) {
 		common.ApiErrorT(c, "Redemption code count must be greater than 0")
 		return
 	}
-	if redemption.Count > 100 {
-		common.ApiErrorT(c, "Maximum 100 redemption codes can be generated at once")
+	if redemption.Count > model.MaxRedemptionBatch {
+		common.ApiErrorT(c, "Maximum 1000 redemption codes can be generated at once")
 		return
 	}
 	if redemption.Quota <= 0 {
@@ -96,24 +96,10 @@ func AddRedemption(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	var keys []string
-	for i := 0; i < redemption.Count; i++ {
-		key := common.GetUUID()
-		cleanRedemption := model.Redemption{
-			UserId:      c.GetInt("id"),
-			Name:        redemption.Name,
-			Key:         key,
-			CreatedTime: common.GetTimestamp(),
-			Quota:       redemption.Quota,
-			ExpiredTime: redemption.ExpiredTime,
-		}
-		err = cleanRedemption.Insert()
-		if err != nil {
-			common.SysError(common.LogText("failed to insert redemption: %s", err.Error()))
-			common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Failed to create redemption code, please try again later"), gin.H{"data": keys})
-			return
-		}
-		keys = append(keys, key)
+	keys, err := model.CreateRedemptionBatch(c.GetInt("id"), redemption.Name, redemption.Quota, redemption.ExpiredTime, redemption.Count)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to create redemption code, please try again later")
+		return
 	}
 	recordManageAudit(c, "redemption.create", map[string]any{
 		"name":  redemption.Name,

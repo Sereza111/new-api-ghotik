@@ -25,7 +25,31 @@ import type {
   GetRedemptionsResponse,
   SearchRedemptionsParams,
   RedemptionFormData,
+  PromoCode,
+  PromoCodeInput,
 } from './types'
+
+const promoPath = '/api/redemption/promos'
+
+export async function getPromoCodes(page: number, pageSize: number) {
+  const res = await api.get<ApiResponse<{ items: PromoCode[]; total: number }>>(
+    promoPath,
+    { params: { p: page, page_size: pageSize } }
+  )
+  if (!res.data.success || !res.data.data) throw res.data
+  return res.data.data
+}
+
+export async function createPromoCode(input: PromoCodeInput) {
+  const res = await api.post<ApiResponse<PromoCode>>(promoPath, input)
+  if (!res.data.success || !res.data.data) throw res.data
+  return res.data.data
+}
+
+export async function setPromoCodeActive(id: number, active: boolean) {
+  const res = await api.put<ApiResponse>(`${promoPath}/${id}`, { active })
+  if (!res.data.success) throw res.data
+}
 
 // ============================================================================
 // Redemption Code Management

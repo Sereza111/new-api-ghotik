@@ -20,7 +20,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestDeleteRedemptionBatch(t *testing.T) {
+func withRedemptionDB(t *testing.T, run func(*testing.T, *gorm.DB, *gorm.DB, model.User, string)) {
+	t.Helper()
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			var driver, logDriver gorm.Dialector
@@ -85,7 +86,7 @@ func TestDeleteRedemptionBatch(t *testing.T) {
 				common.SetDatabaseTypes(previousMain, previousLog)
 				common.RedisEnabled = previousRedis
 			})
-			for _, table := range []any{&model.User{}, &model.Redemption{}} {
+			for _, table := range []any{&model.User{}, &model.UserAccessToken{}, &model.Redemption{}, &model.PromoCode{}, &model.PromoClaim{}} {
 				require.False(t, db.Migrator().HasTable(table), "use an empty test database")
 				require.NoError(t, db.AutoMigrate(table))
 				t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(table)) })
@@ -93,9 +94,23 @@ func TestDeleteRedemptionBatch(t *testing.T) {
 			require.False(t, logDB.Migrator().HasTable(&model.AuditLog{}), "use an empty test log database")
 			require.NoError(t, logDB.AutoMigrate(&model.AuditLog{}))
 			t.Cleanup(func() { require.NoError(t, logDB.Migrator().DropTable(&model.AuditLog{})) })
-			token := "redemption-audit-test-token"
-			admin := model.User{Username: "redemption-audit-admin", Password: "unused", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AccessToken: &token}
+			require.False(t, logDB.Migrator().HasTable(&model.Log{}), "use an empty test log database")
+			require.NoError(t, logDB.AutoMigrate(&model.Log{}))
+			t.Cleanup(func() { require.NoError(t, logDB.Migrator().DropTable(&model.Log{})) })
+			token := model.AccessTokenPrefix + common.GetUUID()
+			admin := model.User{Username: "redemption-audit-admin", Password: "unused", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default"}
 			require.NoError(t, db.Create(&admin).Error)
+			pat := model.UserAccessToken{Name: "test", TokenHash: model.AccessTokenFingerprint(token), TokenHint: model.AccessTokenHint(token), ExpiresAt: common.GetTimestamp() + 3600}
+			require.NoError(t, pat.SetScopes([]string{"redemption:read", "redemption:write"}))
+			require.NoError(t, model.CreateUserAccessToken(admin.Id, &pat, 20))
+			run(t, db, logDB, admin, token)
+		})
+	}
+}
+
+func TestDeleteRedemptionBatch(t *testing.T) {
+	withRedemptionDB(t, func(t *testing.T, db, logDB *gorm.DB, admin model.User, token string) {
+		t.Run("batch", func(t *testing.T) {
 			codes := make([]model.Redemption, 16)
 			for index := range codes {
 				codes[index] = model.Redemption{Name: "selected", Key: fmt.Sprintf("%032d", index+1), Quota: 100, Status: common.RedemptionCodeStatusEnabled}
@@ -197,5 +212,5 @@ func TestDeleteRedemptionBatch(t *testing.T) {
 			}
 			assert.False(t, all[15].DeletedAt.Valid)
 		})
-	}
+	})
 }

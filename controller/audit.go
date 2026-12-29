@@ -69,6 +69,9 @@ var auditContentTemplates = map[string]string{
 
 	"redemption.create":       "Created ${count} redemption codes named ${name} (${quota} each)",
 	"redemption.delete_batch": "Batch deleted ${count} redemption codes",
+	"redemption.promo_create": "Created promo code ID ${id} (${quota} each, up to ${count} claims)",
+	"redemption.promo_pause":  "Paused promo code ID ${id}",
+	"redemption.promo_resume": "Resumed promo code ID ${id}",
 
 	"subscription.plan_reset":       "Reset active subscriptions for plan ${plan_id}",
 	"subscription.user_plan_reset":  "Reset active plan ${plan_id} subscriptions for user ${target_user_id}",

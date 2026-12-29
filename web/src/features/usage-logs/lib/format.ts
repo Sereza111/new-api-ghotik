@@ -532,6 +532,10 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'channel.upstream_apply_all':
     'Applied upstream model changes to {{count}} channels',
   // Redemption codes
+  'redemption.promo_create':
+    'Created promo code ID {{id}} ({{quota}} each, up to {{count}} claims)',
+  'redemption.promo_pause': 'Paused promo code ID {{id}}',
+  'redemption.promo_resume': 'Resumed promo code ID {{id}}',
   'redemption.create':
     'Created {{count}} redemption codes named {{name}} ({{quota}} each)',
   'redemption.update': 'Updated a redemption code',

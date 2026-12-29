@@ -2,6 +2,7 @@ import { Link, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
+import { promoReturnPath } from '@/lib/promo-link'
 
 import { AuthLayout } from '../auth-layout'
 import { UserAuthForm } from './components/user-auth-form'
@@ -24,6 +25,7 @@ export function SignIn() {
                 {t("Don't have an account?")}{' '}
                 <Link
                   to='/sign-up'
+                  search={{ redirect: promoReturnPath(redirect) }}
                   className='hover:text-primary font-medium underline underline-offset-4'
                 >
                   {t('Sign up')}
