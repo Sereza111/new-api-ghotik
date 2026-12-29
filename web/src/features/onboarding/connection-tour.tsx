@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { getOpenAIBaseUrl } from '@/lib/api-base-url'
+import { promoCodePattern } from '@/lib/promo-link'
 import { useAuthStore } from '@/stores/auth-store'
 
 import '@/styles/onboarding.css'
@@ -43,6 +44,12 @@ export function ConnectionTour() {
   const onKeysPage = useRouterState({
     select: (state) => /^\/keys\/?$/.test(state.location.pathname),
   })
+  const promoLanding = useRouterState({
+    select: ({ location }) =>
+      /^\/wallet\/?$/.test(location.pathname) &&
+      typeof location.search.promo === 'string' &&
+      promoCodePattern.test(location.search.promo),
+  })
   const user = useAuthStore((state) => state.auth.user)
   const tourUserId = useConnectionTour((state) => state.userId)
   const phase = useConnectionTour((state) => state.phase)
@@ -53,9 +60,11 @@ export function ConnectionTour() {
   useEffect(() => {
     const synchronizeIdentity = () => {
       const current = useAuthStore.getState().auth.user
+      // Defer the automatic welcome while redeeming. An explicit tutorial
+      // launch still works, and leaving the page resumes normal onboarding.
       initialize(
         current?.id ?? null,
-        current?.request_count,
+        promoLanding ? undefined : current?.request_count,
         current?.role ?? 0
       )
     }
@@ -63,7 +72,7 @@ export function ConnectionTour() {
     return useAuthStore.subscribe((state, previous) => {
       if (state.auth.user !== previous.auth.user) synchronizeIdentity()
     })
-  }, [initialize])
+  }, [initialize, promoLanding])
 
   useEffect(() => {
     if (!onKeysPage && (phase.startsWith('manual-') || phase === 'verify')) {
