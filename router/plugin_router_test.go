@@ -1113,6 +1113,29 @@ func performPluginRequest(handler http.Handler, method, path string) *httptest.R
 	return recorder
 }
 
+func TestWebPreloadsTurnstileOnlyForEnabledAuthPages(t *testing.T) {
+	enabled, key := common.TurnstileCheckEnabled, common.TurnstileSiteKey
+	t.Cleanup(func() { common.TurnstileCheckEnabled, common.TurnstileSiteKey = enabled, key })
+	outer := gin.New()
+	SetWebRouter(outer, WebAssets{IndexPage: []byte("dashboard")}, func(c *gin.Context) { c.Next() })
+
+	common.TurnstileCheckEnabled, common.TurnstileSiteKey = true, "public-test-site-key"
+	for _, path := range []string{"/sign-up?aff=example", "/register", "/sign-in/", "/forgot-password"} {
+		response := performPluginRequest(outer, http.MethodGet, path)
+		require.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, "no-cache", response.Header().Get("Cache-Control"))
+		assert.Equal(t, []string{"<https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit>; rel=preload; as=script"}, response.Header().Values("Link"))
+	}
+	for _, path := range []string{"/", "/pricing", "/sign-up/other", "/oauth/telegram", "/api/missing"} {
+		assert.Empty(t, performPluginRequest(outer, http.MethodGet, path).Header().Get("Link"), path)
+	}
+	assert.Empty(t, performPluginRequest(outer, http.MethodPost, "/sign-up").Header().Get("Link"))
+	common.TurnstileCheckEnabled = false
+	assert.Empty(t, performPluginRequest(outer, http.MethodGet, "/sign-up").Header().Get("Link"))
+	common.TurnstileCheckEnabled, common.TurnstileSiteKey = true, ""
+	assert.Empty(t, performPluginRequest(outer, http.MethodGet, "/sign-in").Header().Get("Link"))
+}
+
 func TestWebFallbackDoesNotCacheMissingAPIOrAssets(t *testing.T) {
 	outer := gin.New()
 	SetWebRouter(outer, WebAssets{IndexPage: []byte("dashboard")}, func(c *gin.Context) { c.Next() })

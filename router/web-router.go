@@ -48,7 +48,25 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				return
 			}
 			c.Header("Cache-Control", "no-cache")
+			preloadAuthChallenge(c)
 			c.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
 		},
 	)
+}
+
+// Start the widget download alongside the app bundle. The auth form still
+// owns rendering and verification. Keep the URL in sync with turnstile.tsx.
+func preloadAuthChallenge(c *gin.Context) {
+	if c.Request.Method != http.MethodGet {
+		return
+	}
+	switch strings.TrimSuffix(c.Request.URL.Path, "/") {
+	case "/sign-up", "/register", "/sign-in", "/forgot-password":
+		common.OptionMapRWMutex.RLock()
+		enabled := common.TurnstileCheckEnabled && common.TurnstileSiteKey != ""
+		common.OptionMapRWMutex.RUnlock()
+		if enabled {
+			c.Writer.Header().Add("Link", "<https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit>; rel=preload; as=script")
+		}
+	}
 }
