@@ -1,10 +1,12 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -33,6 +35,15 @@ func abortWithOpenAiMessage(c *gin.Context, statusCode int, message string, code
 	}
 	c.Abort()
 	logger.LogError(c.Request.Context(), common.LogText("user %d | %s", userId, message))
+}
+
+func abortInvalidModelRequest(c *gin.Context, err error) {
+	if errors.Is(err, errLargeResponsesBusy) {
+		c.Header("Retry-After", "5")
+		abortWithOpenAiMessage(c, http.StatusTooManyRequests, errLargeResponsesBusy.Error())
+		return
+	}
+	abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 }
 
 // invalidRequestStatus is the status of a request whose body could not be

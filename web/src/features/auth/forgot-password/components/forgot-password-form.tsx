@@ -53,6 +53,7 @@ export function ForgotPasswordForm({
 }: React.HTMLAttributes<HTMLFormElement>) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
 
   const {
     isTurnstileEnabled,
@@ -82,7 +83,9 @@ export function ForgotPasswordForm({
       if (res?.success) {
         form.reset()
         startCountdown()
-        toast.success(t('Reset email sent, please check your inbox'))
+        toast.info(
+          t('Check your inbox. If no reset email arrives, contact support.')
+        )
       } else {
         handleServerError(
           createServerError(res, t('Failed to send reset email'))
@@ -93,6 +96,10 @@ export function ForgotPasswordForm({
         AuthOperationError.from(_error, t('Failed to send reset email'))
       )
     } finally {
+      if (isTurnstileEnabled) {
+        setTurnstileToken('')
+        setTurnstileWidgetKey((current) => current + 1)
+      }
       setIsLoading(false)
     }
   }
@@ -118,6 +125,16 @@ export function ForgotPasswordForm({
           )}
         />
 
+        {isTurnstileEnabled && (
+          <Turnstile
+            key={turnstileWidgetKey}
+            className='mt-2'
+            siteKey={turnstileSiteKey}
+            onVerify={setTurnstileToken}
+            onExpire={() => setTurnstileToken('')}
+          />
+        )}
+
         <Button
           type='submit'
           className='mt-2'
@@ -128,15 +145,6 @@ export function ForgotPasswordForm({
             : t('Send reset email')}
           {isLoading ? <Loader2 className='animate-spin' /> : <ArrowRight />}
         </Button>
-
-        {isTurnstileEnabled && (
-          <div className='mt-2'>
-            <Turnstile
-              siteKey={turnstileSiteKey}
-              onVerify={setTurnstileToken}
-            />
-          </div>
-        )}
       </form>
     </Form>
   )

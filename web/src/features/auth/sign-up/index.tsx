@@ -10,23 +10,16 @@ export function SignUp() {
 
   return (
     <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
-            {t('Create an account')}
-          </h2>
-          <p className='text-muted-foreground text-left text-sm sm:text-base'>
+      <div className='vl-auth-content'>
+        <header className='vl-auth-head'>
+          <h1>{t('Create an account')}</h1>
+          <p>
             {t('Already have an account?')}{' '}
-            <Link
-              to='/sign-in'
-              search={{ redirect }}
-              className='hover:text-primary font-medium underline underline-offset-4'
-            >
+            <Link to='/sign-in' search={{ redirect }}>
               {t('Sign in')}
             </Link>
-            .
           </p>
-        </div>
+        </header>
 
         <SignUpForm redirectTo={redirect} />
       </div>

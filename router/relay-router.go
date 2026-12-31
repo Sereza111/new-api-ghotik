@@ -16,6 +16,7 @@ import (
 func SetRelayRouter(router *gin.Engine) {
 	router.Use(middleware.CORS())
 	router.Use(middleware.DecompressRequestMiddleware())
+	router.Use(middleware.LimitLargeResponses())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())
 	router.GET("/v1/codex/models", middleware.RouteTag("relay"), middleware.TokenAuth(),

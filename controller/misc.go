@@ -233,6 +233,15 @@ func GetHomePageContent(c *gin.Context) {
 }
 
 func SendEmailVerification(c *gin.Context) {
+	// Do not attempt delivery or look up accounts for a disabled sign-up method.
+	if !common.RegisterEnabled {
+		common.ApiErrorT(c, "New user registration has been disabled by administrator")
+		return
+	}
+	if !common.PasswordRegisterEnabled {
+		common.ApiErrorT(c, "Password registration has been disabled by administrator, please use third-party account verification")
+		return
+	}
 	email, err := service.ValidateAccountEmail(c.Query("email"))
 	if err != nil {
 		writeSecurityOperationError(c, err)
@@ -244,7 +253,6 @@ func SendEmailVerification(c *gin.Context) {
 		return
 	}
 	code := common.GenerateVerificationCode(6)
-	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
 	// The address may not belong to an account yet, so the mail follows the
 	// request language.
 	systemName := map[string]any{"SystemName": common.SystemName}
@@ -257,9 +265,11 @@ func SendEmailVerification(c *gin.Context) {
 		i18n.T(c, i18n.MsgEmailVerificationValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
 	err = common.SendEmail(subject, email, content)
 	if err != nil {
-		common.ApiError(c, err)
+		logger.LogError(c.Request.Context(), "Registration email delivery failed")
+		common.ApiErrorT(c, "Verification email could not be sent. Start email verification again.")
 		return
 	}
+	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
@@ -275,7 +285,6 @@ func SendPasswordResetEmail(c *gin.Context) {
 	}
 	if user, err := model.GetUniqueUserByEmail(email); err == nil {
 		code := common.GenerateVerificationCode(0)
-		common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose)
 		link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, email, code)
 		lang := user.GetSetting().Language
 		if lang == "" {
@@ -294,10 +303,12 @@ func SendPasswordResetEmail(c *gin.Context) {
 			i18n.Translate(lang, i18n.MsgEmailPasswordResetValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
 		err := common.SendEmail(subject, email, content)
 		if err != nil {
-			logger.LogError(c.Request.Context(), common.LogText("failed to send password reset email to %s: %s", email, err.Error()))
+			logger.LogError(c.Request.Context(), "Password reset email delivery failed")
+		} else {
+			common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose)
 		}
 	} else if err != nil && !errors.Is(err, model.ErrEmailNotFound) {
-		logger.LogWarn(c.Request.Context(), common.LogText("skip password reset email for %s: %s", email, err.Error()))
+		logger.LogWarn(c.Request.Context(), "Password reset email lookup failed")
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Loader2 } from 'lucide-react'
+import { ChevronDown, Loader2, Mail, KeyRound } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -25,9 +25,16 @@ import { toast } from 'sonner'
 import type { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import { PasswordInput } from '@/components/password-input'
 import { Turnstile } from '@/components/turnstile'
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import {
   Form,
   FormControl,
@@ -49,6 +56,7 @@ import { registerFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
+import { hasOAuthProviders } from '@/features/auth/lib/oauth'
 import {
   getAffiliateCode,
   hasAcceptedLegalConsent,
@@ -69,14 +77,16 @@ export function SignUpForm({
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
-  const [agreedToLegal, setAgreedToLegal] = useState(false)
+  const [codeSentTo, setCodeSentTo] = useState('')
+  const [passwordExpanded, setPasswordExpanded] = useState(false)
+  const [consentGiven, setConsentGiven] = useState(hasAcceptedLegalConsent)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
 
-  const { status } = useStatus()
+  const { status, loading, error: statusError } = useStatus()
   const {
     isTurnstileEnabled,
     turnstileSiteKey,
@@ -110,12 +120,27 @@ export function SignUpForm({
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
   const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
+  const agreedToLegal = !requiresLegalConsent || consentGiven
+  const turnstileReady = !isTurnstileEnabled || Boolean(turnstileToken)
   const oauthRegisterEnabled =
     status?.oauth_register_enabled ??
     status?.data?.oauth_register_enabled ??
     true
   const hasWeChatLogin = Boolean(status?.wechat_login)
-  const turnstileReady = !isTurnstileEnabled || Boolean(turnstileToken)
+  const registrationEnabled =
+    status?.register_enabled ?? status?.data?.register_enabled ?? true
+  const passwordEnabled =
+    status?.password_register_enabled ??
+    status?.data?.password_register_enabled ??
+    true
+  const hasProviders =
+    oauthRegisterEnabled &&
+    (hasOAuthProviders(status) ||
+      Boolean(status?.custom_oauth_providers?.length))
+  const showPasswordForm =
+    passwordEnabled && (!hasProviders || passwordExpanded)
+  const busy = isLoading || isSendingCode || isWeChatSubmitting
+  const actionDisabled = busy || !agreedToLegal || !turnstileReady
 
   const wechatQrCodeUrl = useMemo(() => {
     return (
@@ -132,14 +157,6 @@ export function SignUpForm({
   }, [status])
 
   useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(hasAcceptedLegalConsent())
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
-
-  useEffect(() => {
     const aff = new URLSearchParams(window.location.search).get('aff')?.trim()
     if (aff) {
       saveAffiliateCode(aff)
@@ -147,6 +164,7 @@ export function SignUpForm({
   }, [])
 
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
+    if (!showPasswordForm || busy) return
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
       return
@@ -158,7 +176,7 @@ export function SignUpForm({
         toast.error(t('Please enter your email'))
         return
       }
-      if (!verificationCode) {
+      if (!verificationCode.trim()) {
         toast.error(t('Please enter the verification code'))
         return
       }
@@ -177,8 +195,8 @@ export function SignUpForm({
       const res = await register({
         username: data.username,
         password: data.password,
-        email: data.email || undefined,
-        verification_code: verificationCode || undefined,
+        email: data.email?.trim() || undefined,
+        verification_code: verificationCode.trim() || undefined,
         aff_code: getAffiliateCode(),
         turnstile: submittedTurnstileToken,
       })
@@ -199,8 +217,15 @@ export function SignUpForm({
   }
 
   async function handleSendVerificationCode() {
+    const email = emailValue?.trim()
+    if (!email || !showPasswordForm || !turnstileReady || busy || isActive) {
+      return
+    }
     try {
-      await sendCode(emailValue || '')
+      if (await sendCode(email)) {
+        setCodeSentTo(email)
+        setVerificationCode('')
+      }
     } catch (error) {
       handleServerError(
         AuthOperationError.from(error, t('Failed to send verification email'))
@@ -281,160 +306,70 @@ export function SignUpForm({
       seconds: secondsLeft,
     })
   } else if (isSendingCode) {
-    verificationCodeAction = <Loader2 className='h-4 w-4 animate-spin' />
+    verificationCodeAction = (
+      <Loader2 aria-hidden='true' className='h-4 w-4 animate-spin' />
+    )
+  }
+
+  if (loading) return <LoadingState />
+  if (statusError || !status) {
+    return (
+      <ErrorState
+        title={t('Could not load sign-in options')}
+        onRetry={() => window.location.reload()}
+      />
+    )
+  }
+  if (!registrationEnabled || (!passwordEnabled && !hasProviders)) {
+    return (
+      <p role='status' className='text-muted-foreground text-sm'>
+        {t('New user registration has been disabled by administrator')}
+      </p>
+    )
   }
 
   return (
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-4', className)}
+        className={cn('vl-auth-methods grid min-w-0 gap-4', className)}
         {...props}
       >
-        {/* Username Field */}
-        <FormField
-          control={form.control}
-          name='username'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Username')}</FormLabel>
-              <FormControl>
-                <Input placeholder={t('Enter your username')} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {/* Password Field */}
-        <FormField
-          control={form.control}
-          name='password'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Password')}</FormLabel>
-              <FormControl>
-                <PasswordInput
-                  placeholder={t('Enter password (8–128 characters)')}
-                  {...field}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {/* Confirm Password Field */}
-        <FormField
-          control={form.control}
-          name='confirmPassword'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Confirm password')}</FormLabel>
-              <FormControl>
-                <PasswordInput placeholder={t('Confirm password')} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {/* Email Verification Section */}
-        {emailVerificationRequired && (
-          <>
-            {/* Email Field */}
-            <FormField
-              control={form.control}
-              name='email'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('Email (required for verification)')}
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      placeholder={t('name@example.com')}
-                      type='email'
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* Verification Code Field */}
-            <div className='flex items-end gap-2'>
-              <div className='flex-1'>
-                <Input
-                  placeholder={t('Verification code')}
-                  value={verificationCode}
-                  onChange={(e) => setVerificationCode(e.target.value)}
-                />
-              </div>
-              <Button
-                variant='outline'
-                type='button'
-                disabled={
-                  isLoading ||
-                  isSendingCode ||
-                  isActive ||
-                  !emailValue ||
-                  !turnstileReady
-                }
-                onClick={handleSendVerificationCode}
-              >
-                {verificationCodeAction}
-              </Button>
-            </div>
-          </>
+        {isTurnstileEnabled && (
+          <Turnstile
+            key={turnstileWidgetKey}
+            siteKey={turnstileSiteKey}
+            onVerify={setTurnstileToken}
+            onExpire={() => setTurnstileToken('')}
+          />
         )}
 
-        {/* Turnstile */}
-        {isTurnstileEnabled && (
-          <div className='mt-2'>
-            <Turnstile
-              key={turnstileWidgetKey}
-              siteKey={turnstileSiteKey}
-              onVerify={setTurnstileToken}
-              onExpire={() => setTurnstileToken('')}
+        {requiresLegalConsent && (
+          <div className='vl-auth-terms'>
+            <LegalConsent
+              status={status}
+              checked={agreedToLegal}
+              onCheckedChange={(checked) => {
+                setConsentGiven(checked)
+                rememberLegalConsent(checked)
+              }}
+              className='border-0 bg-transparent p-0'
             />
+            {!agreedToLegal && (
+              <p className='text-muted-foreground pl-7 text-xs' role='status'>
+                {t('Accept the terms to continue')}
+              </p>
+            )}
           </div>
         )}
 
-        <LegalConsent
-          status={status}
-          checked={agreedToLegal}
-          onCheckedChange={(checked) => {
-            setAgreedToLegal(checked)
-            rememberLegalConsent(checked)
-          }}
-          className='mt-1'
-        />
-
-        {/* Submit Button */}
-        <Button
-          type='submit'
-          className='mt-2 w-full justify-center gap-2'
-          disabled={
-            isLoading ||
-            (requiresLegalConsent && !agreedToLegal) ||
-            !turnstileReady
-          }
-        >
-          {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
-          {t('Create account')}
-        </Button>
-
-        {oauthRegisterEnabled && (
+        {hasProviders && (
           <OAuthProviders
             status={status}
             redirectTo={redirectTo}
-            disabled={
-              isLoading ||
-              (requiresLegalConsent && !agreedToLegal) ||
-              !turnstileReady
-            }
+            disabled={actionDisabled}
+            hideDivider
+            compact
             turnstileToken={turnstileToken}
             legalConsentAccepted={agreedToLegal}
             onLoginProofConsumed={() => {
@@ -445,8 +380,179 @@ export function SignUpForm({
             }}
             onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
             isWeChatLoading={isWeChatSubmitting}
-            className='pt-2'
+            className='vl-auth-providers'
           />
+        )}
+
+        {passwordEnabled && (
+          <Collapsible
+            open={showPasswordForm}
+            onOpenChange={setPasswordExpanded}
+          >
+            {hasProviders && (
+              <CollapsibleTrigger
+                render={<Button type='button' variant='outline' />}
+                className='vl-auth-disclosure'
+              >
+                {emailVerificationRequired ? (
+                  <Mail aria-hidden='true' />
+                ) : (
+                  <KeyRound aria-hidden='true' />
+                )}
+                {emailVerificationRequired
+                  ? t('Sign up with email')
+                  : t('Sign up with a password')}
+                <ChevronDown aria-hidden='true' />
+              </CollapsibleTrigger>
+            )}
+            <CollapsibleContent>
+              <div className={cn('grid min-w-0 gap-4', hasProviders && 'pt-5')}>
+                {/* Username Field */}
+                <FormField
+                  control={form.control}
+                  name='username'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Username')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete='username'
+                          autoCapitalize='none'
+                          placeholder={t('Enter your username')}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                {/* Email Verification Section */}
+                {emailVerificationRequired && (
+                  <>
+                    {/* Email Field */}
+                    <FormField
+                      control={form.control}
+                      name='email'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>
+                            {t('Email (required for verification)')}
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder={t('name@example.com')}
+                              type='email'
+                              autoComplete='email'
+                              autoCapitalize='none'
+                              readOnly={isSendingCode}
+                              {...field}
+                              onChange={(event) => {
+                                field.onChange(event)
+                                setVerificationCode('')
+                              }}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <div className='grid min-w-0 gap-2'>
+                      <Label htmlFor='signup-code'>
+                        {t('Verification code')}
+                      </Label>
+                      <div className='vl-auth-code'>
+                        <Input
+                          id='signup-code'
+                          autoComplete='one-time-code'
+                          autoCapitalize='none'
+                          spellCheck={false}
+                          value={verificationCode}
+                          onChange={(event) =>
+                            setVerificationCode(event.target.value)
+                          }
+                        />
+                        <Button
+                          variant='outline'
+                          type='button'
+                          disabled={
+                            busy ||
+                            isActive ||
+                            !emailValue?.trim() ||
+                            !turnstileReady
+                          }
+                          onClick={handleSendVerificationCode}
+                          aria-busy={isSendingCode}
+                          aria-label={
+                            isSendingCode ? t('Send code') : undefined
+                          }
+                        >
+                          {verificationCodeAction}
+                        </Button>
+                      </div>
+                      {codeSentTo && codeSentTo === emailValue?.trim() && (
+                        <p
+                          role='status'
+                          className='text-muted-foreground text-sm'
+                        >
+                          {t('Check your inbox and spam folder for the code.')}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {/* Password Field */}
+                <FormField
+                  control={form.control}
+                  name='password'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Password')}</FormLabel>
+                      <FormControl>
+                        <PasswordInput
+                          autoComplete='new-password'
+                          placeholder={t('8–128 characters')}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                {/* Confirm Password Field */}
+                <FormField
+                  control={form.control}
+                  name='confirmPassword'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Confirm password')}</FormLabel>
+                      <FormControl>
+                        <PasswordInput
+                          autoComplete='new-password'
+                          placeholder={t('Confirm password')}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <Button type='submit' disabled={actionDisabled}>
+                  {isLoading && (
+                    <Loader2
+                      className='size-4 animate-spin'
+                      aria-hidden='true'
+                    />
+                  )}
+                  {t('Create account')}
+                </Button>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         )}
       </form>
 

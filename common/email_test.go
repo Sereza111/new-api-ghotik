@@ -14,6 +14,7 @@ import (
 	"net/smtp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ type fakeSMTPServer struct {
 	messages          chan string
 	authCommands      chan string
 	startTLSCommands  chan string
+	disconnectOnQuit  atomic.Bool
 }
 
 func newFakeSMTPServer(t *testing.T) *fakeSMTPServer {
@@ -194,6 +196,9 @@ func (s *fakeSMTPServer) serve() {
 				return
 			}
 		case upperCommand == "QUIT":
+			if s.disconnectOnQuit.Load() {
+				return
+			}
 			_ = writeSMTPLine(rw, "221 2.0.0 Bye")
 			return
 		default:
@@ -293,6 +298,18 @@ func TestSendEmailUsesExplicitStartTLSWithInsecureCertificate(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for SMTP DATA")
 	}
+}
+
+func TestAcceptedMessageIsNotRejectedWhenServerClosesDuringQuit(t *testing.T) {
+	server := newFakeImplicitTLSSMTPServer(t)
+	defer server.close()
+	server.disconnectOnQuit.Store(true)
+	withSMTPSettings(t)
+	SMTPServer, SMTPPort = server.host, server.port
+	SMTPSSLEnabled, SMTPInsecureSkipVerify = true, true
+	SMTPAccount, SMTPFrom, SMTPToken = "sender@example.com", "sender@example.com", "test-only"
+	require.NoError(t, SendEmail("Test", "receiver@example.com", "<p>Message accepted</p>"))
+	require.Len(t, server.messages, 1)
 }
 
 func TestSendEmailExplicitStartTLSRequiresServerSupport(t *testing.T) {

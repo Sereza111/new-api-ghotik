@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   sendCode: vi.fn(),
   setTurnstileToken: vi.fn(),
+  turnstileToken: 'turnstile-response',
   status: {} as Record<string, unknown>,
   turnstileMount: vi.fn(),
   validateTurnstile: vi.fn(),
@@ -73,7 +74,7 @@ vi.mock('@/features/auth/hooks/use-turnstile', () => ({
   useTurnstile: () => ({
     isTurnstileEnabled: true,
     turnstileSiteKey: 'site-key',
-    turnstileToken: 'turnstile-response',
+    turnstileToken: mocks.turnstileToken,
     setTurnstileToken: mocks.setTurnstileToken,
     validateTurnstile: mocks.validateTurnstile,
   }),
@@ -99,6 +100,7 @@ async function submitValidRegistration() {
 
 beforeEach(() => {
   mocks.status = { oauth_register_enabled: false }
+  mocks.turnstileToken = 'turnstile-response'
   mocks.createOAuthFlow.mockReset()
   mocks.register.mockReset()
   mocks.sendCode.mockReset()
@@ -107,6 +109,114 @@ beforeEach(() => {
   mocks.validateTurnstile.mockReset()
   mocks.validateTurnstile.mockReturnValue(true)
   mocks.wechatLoginByCode.mockReset()
+})
+
+describe('registration methods', () => {
+  const methods = {
+    oidc_enabled: true,
+    oidc_display_name: 'Google',
+    telegram_oauth: true,
+    email_verification: true,
+  }
+
+  test('shows the challenge and both providers before asking for email credentials', async () => {
+    const user = userEvent.setup()
+    mocks.status = { ...methods }
+    render(<SignUpForm />)
+
+    const google = screen.getByRole('button', { name: 'Continue with Google' })
+    expect(
+      screen.getByTestId('turnstile').compareDocumentPosition(google)
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(
+      screen.getByRole('button', { name: 'Continue with Telegram' })
+    ).toBeVisible()
+    const email = screen.getByRole('button', { name: 'Sign up with email' })
+    expect(email).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByLabelText('Username')).toBeNull()
+    email.focus()
+    await user.keyboard('{Enter}')
+    expect(email).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Username')).toHaveAttribute(
+      'autocomplete',
+      'username'
+    )
+    expect(screen.getByLabelText('Verification code')).toHaveAttribute(
+      'autocomplete',
+      'one-time-code'
+    )
+    expect(screen.getByLabelText('Password')).toHaveAttribute(
+      'autocomplete',
+      'new-password'
+    )
+    expect(screen.getByTestId('turnstile')).toBeVisible()
+    expect(mocks.register).not.toHaveBeenCalled()
+  })
+
+  test('keeps providers and hides all password actions when local registration is disabled', () => {
+    mocks.status = { ...methods, password_register_enabled: false }
+    render(<SignUpForm />)
+    expect(
+      screen.getByRole('button', { name: 'Continue with Google' })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Continue with Telegram' })
+    ).toBeEnabled()
+    expect(screen.queryByLabelText('Password')).toBeNull()
+    expect(
+      screen.queryByRole('button', {
+        name: /Sign up with|Send code|Create account/,
+      })
+    ).toBeNull()
+  })
+
+  test('shows why providers are disabled until terms and verification are complete', async () => {
+    const user = userEvent.setup()
+    mocks.status = { ...methods, user_agreement_enabled: true }
+    mocks.turnstileToken = ''
+    const { rerender } = render(<SignUpForm />)
+    const button = screen.getByRole('button', {
+      name: 'Continue with Telegram',
+    })
+    expect(button).toBeDisabled()
+    expect(screen.getByText('Accept the terms to continue')).toBeVisible()
+    await user.click(screen.getByRole('checkbox'))
+    expect(screen.queryByText('Accept the terms to continue')).toBeNull()
+    expect(button).toBeDisabled()
+    mocks.turnstileToken = 'ready'
+    rerender(<SignUpForm />)
+    expect(button).toBeEnabled()
+    await user.click(screen.getByRole('checkbox'))
+  })
+
+  test('only shows delivery guidance for the requested address and discards stale codes on edits', async () => {
+    mocks.status = { ...methods, oauth_register_enabled: false }
+    mocks.sendCode.mockResolvedValue(true)
+    const user = userEvent.setup()
+    render(<SignUpForm />)
+    const email = screen.getByLabelText('Email (required for verification)')
+    const code = screen.getByLabelText('Verification code')
+    const sent = 'Check your inbox and spam folder for the code.'
+    await user.type(email, 'test@example.com')
+    expect(screen.queryByText(sent)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Send code' }))
+    expect(await screen.findByText(sent)).toBeVisible()
+    await user.type(code, '1b345f')
+    await user.clear(email)
+    expect(code).toHaveValue('')
+    expect(screen.queryByText(sent)).toBeNull()
+  })
+
+  test('does not present a registration route when the administrator has disabled sign-up', () => {
+    mocks.status = { ...methods, register_enabled: false }
+    render(<SignUpForm />)
+    expect(
+      screen.getByText(
+        'New user registration has been disabled by administrator'
+      )
+    ).toBeVisible()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
 })
 
 describe('sign-up Turnstile proof lifecycle', () => {

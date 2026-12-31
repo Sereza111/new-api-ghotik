@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useRef, useEffect } from 'react'
+import { preconnect } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -49,6 +50,8 @@ export function useOAuthLogin(
 ) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+  const [isTelegramLoading, setIsTelegramLoading] = useState(false)
+  const telegramInFlight = useRef(false)
   const [githubButtonText, setGithubButtonText] = useState('')
   const [githubButtonDisabled, setGithubButtonDisabled] = useState(false)
   const githubTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -203,6 +206,7 @@ export function useOAuthLogin(
   }
 
   const handleTelegramLogin = async () => {
+    if (telegramInFlight.current || isLoading) return
     if (!status?.telegram_oauth_configured) {
       toast.error(
         t(
@@ -211,18 +215,39 @@ export function useOAuthLogin(
       )
       return
     }
+    if (status.turnstile_check && !loginProof?.turnstileToken?.trim()) {
+      toast.error(t('Please complete the Cloudflare check'))
+      return
+    }
+    telegramInFlight.current = true
+    setIsTelegramLoading(true)
     setIsLoading(true)
     try {
+      // Start DNS + TLS while the server validates the single-use proof.
+      // Session teardown must finish before the browser follows the redirect.
+      preconnect('https://oauth.telegram.org')
       const authorization = await initializeOAuthLogin('telegram')
-      if (!authorization.authorizationUrl) {
+      if (!authorization.authorizationUrl || !authorization.state) {
+        throw new AuthOperationError('Failed to initialize OAuth')
+      }
+      const target = new URL(authorization.authorizationUrl)
+      const isOAuth =
+        target.origin === 'https://oauth.telegram.org' &&
+        target.pathname === '/auth' &&
+        target.searchParams.get('state') === authorization.state
+      const isBot =
+        target.origin === 'https://t.me' && target.searchParams.has('start')
+      if ((!isOAuth && !isBot) || target.username || target.password) {
         throw new AuthOperationError('Failed to initialize OAuth')
       }
       await resetSession()
       rememberOAuthLoginRedirect(authorization.state, redirectTo)
-      window.open(authorization.authorizationUrl, '_self')
+      window.location.assign(authorization.authorizationUrl)
     } catch (error) {
       handleServerError(AuthOperationError.from(error))
     } finally {
+      telegramInFlight.current = false
+      setIsTelegramLoading(false)
       setIsLoading(false)
     }
   }
@@ -261,6 +286,7 @@ export function useOAuthLogin(
 
   return {
     isLoading,
+    isTelegramLoading,
     githubButtonText,
     githubButtonDisabled,
     handleGitHubLogin,

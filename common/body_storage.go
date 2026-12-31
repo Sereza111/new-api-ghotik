@@ -307,6 +307,22 @@ func CreateBodyStorage(data []byte) (BodyStorage, error) {
 func CreateBodyStorageFromReader(reader io.Reader, contentLength int64, maxBytes int64) (BodyStorage, error) {
 	threshold := GetDiskCacheThresholdBytes()
 
+	// Compressed bodies have a wire length and chunked bodies may have no
+	// length at all. Stop buffering in RAM when the decoded stream reaches
+	// the spill threshold, preserving the prefix and the original byte cap.
+	if threshold > 0 && threshold < maxBytes && contentLength < threshold && IsDiskCacheAvailable(maxBytes) {
+		prefix, err := io.ReadAll(io.LimitReader(reader, threshold))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(prefix)) < threshold {
+			IncrementMemoryCacheHits()
+			return newMemoryStorage(prefix), nil
+		}
+		reader = io.MultiReader(bytes.NewReader(prefix), reader)
+		contentLength = maxBytes
+	}
+
 	// 如果启用了磁盘缓存且内容长度超过阈值，直接使用磁盘存储
 	if IsDiskCacheEnabled() &&
 		contentLength > 0 &&

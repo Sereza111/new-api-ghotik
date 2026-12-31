@@ -30,6 +30,12 @@
          Keep in sync with ThemeProvider and THEME_STORAGE_KEYS.mode. -->
     <script>
       ;(function () {
+        if (/^\/(sign-up|sign-in|forgot-password|login|register)\/?$/.test(location.pathname)) {
+          var challenges = document.createElement('link')
+          challenges.rel = 'preconnect'
+          challenges.href = 'https://challenges.cloudflare.com'
+          document.head.appendChild(challenges)
+        }
         var theme = 'dark'
         try {
           theme = localStorage.getItem('newapi:theme:v1:mode') || 'dark'

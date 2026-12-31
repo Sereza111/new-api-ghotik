@@ -33,18 +33,16 @@ export function ForgotPassword() {
           </h2>
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
             {t(
-              'Enter your registered email and we will send you a link to reset your password.'
+              'Enter the email linked to your account. If the link does not arrive, use a linked sign-in method or contact support.'
             )}
           </p>
           <p className='text-muted-foreground text-left text-sm sm:text-base'>
-            {t("Don't have an account?")}{' '}
             <Link
-              to='/sign-up'
+              to='/sign-in'
               className='hover:text-primary font-medium underline underline-offset-4'
             >
-              {t('Sign up')}
+              {t('Back to sign in')}
             </Link>
-            .
           </p>
         </div>
 

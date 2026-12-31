@@ -27,6 +27,7 @@ import {
   IconTelegram,
   IconWeChat,
 } from '@/assets/brand-icons'
+import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -37,6 +38,8 @@ type OAuthProvidersProps = {
   status: SystemStatus | null
   disabled?: boolean
   className?: string
+  compact?: boolean
+  hideDivider?: boolean
   onWeChatLogin?: () => void
   isWeChatLoading?: boolean
   redirectTo?: string
@@ -48,6 +51,7 @@ type OAuthProvidersProps = {
 type ProviderButton = {
   key: string
   label: string
+  shortLabel?: string
   onClick: () => void
   icon?: ReactNode
   disabled?: boolean
@@ -57,6 +61,8 @@ export function OAuthProviders({
   status,
   disabled = false,
   className,
+  compact = false,
+  hideDivider = false,
   onWeChatLogin,
   isWeChatLoading = false,
   redirectTo,
@@ -67,6 +73,7 @@ export function OAuthProviders({
   const { t } = useTranslation()
   const {
     isLoading,
+    isTelegramLoading,
     githubButtonText,
     githubButtonDisabled,
     handleGitHubLogin,
@@ -86,6 +93,7 @@ export function OAuthProviders({
   if (status?.wechat_login && onWeChatLogin) {
     providerButtons.push({
       key: 'wechat',
+      shortLabel: 'WeChat',
       label: t('Continue with WeChat'),
       onClick: onWeChatLogin,
       icon: <IconWeChat className='h-4 w-4' />,
@@ -96,6 +104,7 @@ export function OAuthProviders({
   if (status?.github_oauth) {
     providerButtons.push({
       key: 'github',
+      shortLabel: githubButtonDisabled ? undefined : 'GitHub',
       label: githubButtonText || t('Continue with GitHub'),
       onClick: handleGitHubLogin,
       icon: <IconGithub className='h-4 w-4' />,
@@ -106,6 +115,7 @@ export function OAuthProviders({
   if (status?.discord_oauth) {
     providerButtons.push({
       key: 'discord',
+      shortLabel: 'Discord',
       label: t('Continue with Discord'),
       onClick: handleDiscordLogin,
       icon: <IconDiscord className='h-4 w-4' />,
@@ -117,6 +127,7 @@ export function OAuthProviders({
     const isGoogleProvider = oidcDisplayName.toLowerCase() === 'google'
     providerButtons.push({
       key: 'oidc',
+      shortLabel: oidcDisplayName,
       label: t('Continue with {{name}}', {
         name: oidcDisplayName,
       }),
@@ -130,6 +141,7 @@ export function OAuthProviders({
   if (status?.linuxdo_oauth) {
     providerButtons.push({
       key: 'linuxdo',
+      shortLabel: 'LinuxDO',
       label: t('Continue with LinuxDO'),
       onClick: handleLinuxDOLogin,
       icon: <IconLinuxDo className='h-4 w-4' />,
@@ -139,6 +151,7 @@ export function OAuthProviders({
   if (status?.telegram_oauth) {
     providerButtons.push({
       key: 'telegram',
+      shortLabel: 'Telegram',
       label: t('Continue with Telegram'),
       onClick: handleTelegramLogin,
       icon: <IconTelegram data-icon='inline-start' />,
@@ -151,6 +164,7 @@ export function OAuthProviders({
     for (const provider of customProviders) {
       providerButtons.push({
         key: `custom-${provider.slug}`,
+        shortLabel: provider.name,
         label: t('Continue with {{name}}', { name: provider.name }),
         onClick: () => handleCustomOAuthLogin(provider),
       })
@@ -161,34 +175,53 @@ export function OAuthProviders({
 
   return (
     <div className={cn('space-y-3', className)}>
-      <div className='relative'>
-        <div className='absolute inset-0 flex items-center'>
-          <span className='w-full border-t' />
+      {!hideDivider && (
+        <div className='relative'>
+          <div className='absolute inset-0 flex items-center'>
+            <span className='w-full border-t' />
+          </div>
+          <div className='relative flex justify-center text-xs uppercase'>
+            <span className='bg-background text-muted-foreground px-2'>
+              {t('Or continue with')}
+            </span>
+          </div>
         </div>
-        <div className='relative flex justify-center text-xs uppercase'>
-          <span className='bg-background text-muted-foreground px-2'>
-            {t('Or continue with')}
-          </span>
-        </div>
-      </div>
+      )}
 
-      <div className='flex flex-col gap-2'>
-        {providerButtons.map(
-          ({ key, label, onClick, icon, disabled: extraDisabled }) => (
+      <div
+        className={cn('gap-2', compact ? 'grid grid-cols-2' : 'flex flex-col')}
+      >
+        {providerButtons.map((provider) => {
+          const opening = provider.key === 'telegram' && isTelegramLoading
+          const text = compact
+            ? (provider.shortLabel ?? provider.label)
+            : provider.label
+          return (
             <Button
-              key={key}
+              key={provider.key}
+              data-provider={provider.key}
+              aria-label={provider.label}
+              aria-busy={opening || undefined}
               variant='outline'
               type='button'
-              disabled={disabled || isLoading || extraDisabled}
-              onClick={onClick}
-              className='h-11 w-full justify-center gap-2 rounded-lg'
+              disabled={disabled || isLoading || provider.disabled}
+              onClick={provider.onClick}
+              className={cn(
+                'h-11 w-full min-w-0 justify-center gap-2 rounded-lg',
+                compact && 'only:col-span-full'
+              )}
             >
-              {icon}
-              {label}
+              {opening ? <LoadingState inline size='sm' /> : provider.icon}
+              <span className='truncate'>{text}</span>
             </Button>
           )
-        )}
+        })}
       </div>
+      {isTelegramLoading && (
+        <p role='status' className='text-muted-foreground text-center text-sm'>
+          {t('Opening Telegram…')}
+        </p>
+      )}
     </div>
   )
 }

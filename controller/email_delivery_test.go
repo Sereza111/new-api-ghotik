@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -40,6 +41,65 @@ func configureEmailDelivery(t *testing.T, options map[string]string) {
 		http.DefaultTransport = originalTransport
 		common.SMTPFrom, common.SMTPAccount, common.SMTPServer = originalFrom, originalAccount, originalServer
 	})
+}
+
+func TestRegistrationMailRespectsSignUpPolicyAndDelivery(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	require.NoError(t, i18n.Init())
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.com"})
+	previousRegister, previousPassword := common.RegisterEnabled, common.PasswordRegisterEnabled
+	previousRestriction := common.EmailDomainRestrictionEnabled
+	const email = "registration@example.com"
+	t.Cleanup(func() {
+		common.RegisterEnabled, common.PasswordRegisterEnabled = previousRegister, previousPassword
+		common.EmailDomainRestrictionEnabled = previousRestriction
+		common.DeleteKey(email, common.EmailVerificationPurpose)
+	})
+	common.EmailDomainRestrictionEnabled = false
+	calls := 0
+	status := http.StatusForbidden
+	http.DefaultTransport = emailHTTPTransport(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"id":"test-id","error":"private delivery details"}`)), Header: make(http.Header)}, nil
+	})
+	send := func() securityEnrollmentResponse {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/verification?email="+email, nil)
+		SendEmailVerification(ctx)
+		var result securityEnrollmentResponse
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
+		assert.NotContains(t, recorder.Body.String(), "private delivery details")
+		assert.NotContains(t, recorder.Body.String(), email)
+		return result
+	}
+	for _, policy := range []struct{ register, password bool }{{false, true}, {true, false}} {
+		common.RegisterEnabled, common.PasswordRegisterEnabled = policy.register, policy.password
+		result := send()
+		require.False(t, result.Success)
+		ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/user/register", map[string]any{
+			"username": "should-not-register", "password": "test-only-password",
+		}, 0)
+		Register(ctx)
+		require.Equal(t, result.Message, decodeAPIResponse(t, recorder).Message)
+	}
+	var created int64
+	require.NoError(t, db.Model(&model.User{}).Where("username = ?", "should-not-register").Count(&created).Error)
+	require.Zero(t, created)
+	require.Zero(t, calls)
+
+	common.RegisterEnabled, common.PasswordRegisterEnabled = true, true
+	common.RegisterVerificationCodeWithKey(email, "previous", common.EmailVerificationPurpose)
+	failed := send()
+	require.False(t, failed.Success)
+	require.Equal(t, "Verification email could not be sent. Start email verification again.", failed.MessageKey)
+	require.Equal(t, 1, calls)
+	require.True(t, common.VerifyCodeWithKey(email, "previous", common.EmailVerificationPurpose))
+	status = http.StatusOK
+	require.True(t, send().Success)
+	require.Equal(t, 2, calls)
+	require.False(t, common.VerifyCodeWithKey(email, "previous", common.EmailVerificationPurpose))
 }
 
 func TestResendDeliversThroughSelectedProvider(t *testing.T) {

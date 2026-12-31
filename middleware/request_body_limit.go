@@ -2,12 +2,66 @@ package middleware
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 )
+
+var errLargeResponsesBusy = errors.New("another large request is running, retry shortly")
+
+type largeResponsesReader struct {
+	io.ReadCloser
+	remaining int64
+	slot      chan struct{}
+	held      bool
+}
+
+func (r *largeResponsesReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if !r.held {
+		r.remaining -= int64(n)
+		if r.remaining < 0 {
+			select {
+			case r.slot <- struct{}{}:
+				r.held = true
+			default:
+				return 0, errLargeResponsesBusy
+			}
+		}
+	}
+	return n, err
+}
+
+// LimitLargeResponses is opt-in on small hosts. It runs after decompression,
+// but only reads when the authenticated route consumes the body. Keep the
+// slot through relay and cleanup, not just until the upload finishes.
+func LimitLargeResponses() gin.HandlerFunc {
+	threshold := int64(common.GetEnvOrDefault("RESPONSES_LARGE_BODY_MB", 0)) << 20
+	slot := make(chan struct{}, 1)
+	return func(c *gin.Context) {
+		path := c.FullPath()
+		if threshold <= 0 || c.Request.Body == nil || c.Request.Method != http.MethodPost ||
+			(path != "/v1/responses" && path != "/v1/responses/compact") {
+			c.Next()
+			return
+		}
+		body := &largeResponsesReader{
+			ReadCloser: c.Request.Body,
+			remaining:  threshold,
+			slot:       slot,
+		}
+		c.Request.Body = body
+		defer func() {
+			if body.held {
+				<-slot
+			}
+		}()
+		c.Next()
+	}
+}
 
 func AnonymousRequestBodyLimit() gin.HandlerFunc {
 	return func(c *gin.Context) {

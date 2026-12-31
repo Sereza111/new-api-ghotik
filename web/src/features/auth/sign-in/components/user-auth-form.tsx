@@ -26,6 +26,8 @@ import { toast } from 'sonner'
 import type { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
 import { PasswordInput } from '@/components/password-input'
 import { Turnstile } from '@/components/turnstile'
 import { Button } from '@/components/ui/button'
@@ -39,16 +41,13 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  createOAuthFlow,
-  login,
-  wechatLoginByCode,
-} from '@/features/auth/api'
+import { createOAuthFlow, login, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { loginFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
+import { hasOAuthProviders } from '@/features/auth/lib/oauth'
 import {
   hasAcceptedLegalConsent,
   rememberLegalConsent,
@@ -76,7 +75,7 @@ export function UserAuthForm({
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
-  const [agreedToLegal, setAgreedToLegal] = useState(false)
+  const [consentGiven, setConsentGiven] = useState(hasAcceptedLegalConsent)
   const [passkeySupported, setPasskeySupported] = useState(false)
   const [isPasskeyLoading, setIsPasskeyLoading] = useState(false)
   const [passkeyDomains, setPasskeyDomains] = useState<PasskeyDomains | null>(
@@ -91,7 +90,7 @@ export function UserAuthForm({
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
   const loginFailedMessage = t('Login failed')
 
-  const { status } = useStatus()
+  const { status, loading, error: statusError } = useStatus()
   const passkeyLoginEnabled = Boolean(
     status?.passkey_login ?? status?.data?.passkey_login
   )
@@ -115,29 +114,24 @@ export function UserAuthForm({
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
   const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
+  const agreedToLegal = !requiresLegalConsent || consentGiven
+  const turnstileReady = !isTurnstileEnabled || Boolean(turnstileToken)
   const passkeyButtonDisabled =
     isPasskeyLoading ||
+    isLoading ||
+    isWeChatSubmitting ||
     !passkeySupported ||
     (requiresLegalConsent && !agreedToLegal)
   const hasWeChatLogin = Boolean(status?.wechat_login)
-  const hasOAuthLogin = Boolean(
-    status?.github_oauth ||
-    status?.discord_oauth ||
-    status?.oidc_enabled ||
-    status?.linuxdo_oauth ||
-    status?.telegram_oauth ||
-    (status?.custom_oauth_providers?.length ?? 0) > 0
-  )
-  const hasAlternativeLogin =
-    passkeyLoginEnabled || hasWeChatLogin || hasOAuthLogin
-
-  useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(hasAcceptedLegalConsent())
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
+  const hasOAuthLogin =
+    hasOAuthProviders(status) || Boolean(status?.custom_oauth_providers?.length)
+  const hasAlternativeLogin = passkeyLoginEnabled || hasOAuthLogin
+  const actionDisabled =
+    isLoading ||
+    isWeChatSubmitting ||
+    isPasskeyLoading ||
+    !agreedToLegal ||
+    !turnstileReady
 
   useEffect(() => {
     detectPasskeySupport()
@@ -168,6 +162,14 @@ export function UserAuthForm({
   }, [status])
 
   async function onSubmit(data: z.infer<typeof loginFormSchema>) {
+    if (
+      !passwordLoginEnabled ||
+      isLoading ||
+      isWeChatSubmitting ||
+      isPasskeyLoading
+    ) {
+      return
+    }
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
       return
@@ -228,20 +230,15 @@ export function UserAuthForm({
       return
     }
 
+    if (!agreedToLegal || !validateTurnstile()) return
     setIsWeChatSubmitting(true)
     try {
       let state: string
       try {
-        state = await createOAuthFlow(
-          'wechat',
-          'login',
-          undefined,
-          undefined,
-          {
-            turnstile: turnstileToken,
-            legalConsent: agreedToLegal,
-          }
-        )
+        state = await createOAuthFlow('wechat', 'login', undefined, undefined, {
+          turnstile: turnstileToken,
+          legalConsent: agreedToLegal,
+        })
       } finally {
         if (isTurnstileEnabled) {
           setTurnstileToken('')
@@ -361,7 +358,10 @@ export function UserAuthForm({
       <OAuthProviders
         status={status}
         redirectTo={redirectTo}
-        disabled={isLoading}
+        className='vl-auth-providers'
+        hideDivider
+        compact
+        disabled={actionDisabled}
         turnstileToken={turnstileToken}
         legalConsentAccepted={agreedToLegal}
         onLoginProofConsumed={() => {
@@ -376,13 +376,51 @@ export function UserAuthForm({
     </>
   )
 
+  if (loading) return <LoadingState />
+  if (statusError || !status) {
+    return (
+      <ErrorState
+        title={t('Could not load sign-in options')}
+        onRetry={() => window.location.reload()}
+      />
+    )
+  }
+
   return (
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-4', className)}
+        className={cn('vl-auth-methods grid min-w-0 gap-4', className)}
         {...props}
       >
+        {isTurnstileEnabled && (
+          <Turnstile
+            key={turnstileWidgetKey}
+            siteKey={turnstileSiteKey}
+            onVerify={setTurnstileToken}
+            onExpire={() => setTurnstileToken('')}
+          />
+        )}
+
+        {requiresLegalConsent && (
+          <div className='vl-auth-terms'>
+            <LegalConsent
+              status={status}
+              checked={agreedToLegal}
+              onCheckedChange={(checked) => {
+                setConsentGiven(checked)
+                rememberLegalConsent(checked)
+              }}
+              className='border-0 bg-transparent p-0'
+            />
+            {!agreedToLegal && (
+              <p className='text-muted-foreground pl-7 text-xs' role='status'>
+                {t('Accept the terms to continue')}
+              </p>
+            )}
+          </div>
+        )}
+
         {hasAlternativeLogin && alternativeLoginMethods}
 
         {passwordLoginEnabled && (
@@ -396,7 +434,9 @@ export function UserAuthForm({
                   <FormLabel>{t('Username or Email')}</FormLabel>
                   <FormControl>
                     <Input
-                      placeholder={t('Enter your username or email')}
+                      autoComplete='username'
+                      autoCapitalize='none'
+                      placeholder={t('name@example.com')}
                       {...field}
                     />
                   </FormControl>
@@ -411,20 +451,23 @@ export function UserAuthForm({
               name='password'
               render={({ field }) => (
                 <FormItem className='relative'>
-                  <FormLabel>{t('Password')}</FormLabel>
+                  <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
+                    <FormLabel>{t('Password')}</FormLabel>
+                    <Link
+                      to='/forgot-password'
+                      className='text-muted-foreground ms-auto text-sm font-medium hover:opacity-75'
+                    >
+                      {t('Forgot password?')}
+                    </Link>
+                  </div>
                   <FormControl>
                     <PasswordInput
+                      autoComplete='current-password'
                       placeholder={t('Enter password')}
                       {...field}
                     />
                   </FormControl>
                   <FormMessage />
-                  <Link
-                    to='/forgot-password'
-                    className='text-muted-foreground absolute end-0 -top-0.5 z-10 text-sm font-medium hover:opacity-75'
-                  >
-                    {t('Forgot password?')}
-                  </Link>
                 </FormItem>
               )}
             />
@@ -433,37 +476,13 @@ export function UserAuthForm({
             <Button
               type='submit'
               className='mt-2 w-full justify-center gap-2'
-              disabled={isLoading}
+              disabled={actionDisabled}
             >
               {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
               {t('Sign in')}
             </Button>
           </>
         )}
-
-        {/* Turnstile protects both password and OAuth login initialization. */}
-        {isTurnstileEnabled && (
-          <div className='mt-2'>
-            <Turnstile
-              key={turnstileWidgetKey}
-              siteKey={turnstileSiteKey}
-              onVerify={setTurnstileToken}
-              onExpire={() => setTurnstileToken('')}
-            />
-          </div>
-        )}
-
-        <LegalConsent
-          status={status}
-          checked={agreedToLegal}
-          onCheckedChange={(checked) => {
-            setAgreedToLegal(checked)
-            rememberLegalConsent(checked)
-          }}
-          className='mt-1'
-        />
-
-        {!hasAlternativeLogin && alternativeLoginMethods}
       </form>
 
       {hasWeChatLogin && (
@@ -491,9 +510,7 @@ export function UserAuthForm({
               <Button
                 type='button'
                 onClick={handleWeChatLogin}
-                disabled={
-                  isWeChatSubmitting || !wechatCode.trim()
-                }
+                disabled={actionDisabled || !wechatCode.trim()}
                 className='gap-2'
               >
                 {isWeChatSubmitting ? (

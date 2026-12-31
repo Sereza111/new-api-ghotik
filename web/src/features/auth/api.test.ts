@@ -27,7 +27,10 @@ import { executeLogout, wechatLoginByCode } from './api'
 import { useOAuthLogin } from './hooks/use-oauth-login'
 import { consumeOAuthLoginRedirect } from './lib/oauth-callback-mode'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 test('sends the one-time registration assurance state with a WeChat code', async () => {
   const get = vi
@@ -47,6 +50,8 @@ test.each([true, false])(
     vi.spyOn(window, 'localStorage', 'get').mockReturnValue(
       window.sessionStorage
     )
+    const telegramUrl =
+      'https://oauth.telegram.org/auth?state=telegram-state&code_challenge_method=S256'
     const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
       if (url === '/api/oauth/state') {
         return {
@@ -54,7 +59,7 @@ test.each([true, false])(
             success: true,
             data: {
               flow_token: 'telegram-state',
-              authorization_url: 'https://oauth.telegram.org/auth?server=pkce',
+              authorization_url: telegramUrl,
             },
           },
         }
@@ -62,7 +67,8 @@ test.each([true, false])(
       if (url === '/api/user/auth/logout') return { data: { success: true } }
       throw new Error(`Unexpected POST ${url}`)
     })
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
     const error = vi.spyOn(toast, 'error')
     const onConsumed = vi.fn()
     const { result } = renderHook(() =>
@@ -93,16 +99,14 @@ test.each([true, false])(
         expect.anything()
       )
       expect(onConsumed).toHaveBeenCalledOnce()
-      expect(open).toHaveBeenCalledWith(
-        'https://oauth.telegram.org/auth?server=pkce',
-        '_self'
-      )
+      expect(assign).toHaveBeenCalledOnce()
+      expect(assign).toHaveBeenCalledWith(telegramUrl)
       expect(consumeOAuthLoginRedirect('telegram-state')).toBe(
         '/console/personal'
       )
     } else {
       expect(post).not.toHaveBeenCalled()
-      expect(open).not.toHaveBeenCalled()
+      expect(assign).not.toHaveBeenCalled()
       expect(error).toHaveBeenCalledWith(
         'Telegram OAuth is not configured or enabled. Please contact your administrator.'
       )

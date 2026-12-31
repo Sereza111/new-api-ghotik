@@ -10,7 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/gin-gonic/gin"
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +23,85 @@ var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 
 // zstdRLEBlock is a last block that repeats 'a' once.
 var zstdRLEBlock = []byte{0x0b, 0x00, 0x00, 'a'}
+
+func TestLargeResponsesShareCapacityAcrossEncodings(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	t.Setenv("RESPONSES_LARGE_BODY_MB", "1")
+	previous, disk := constant.MaxRequestBodyMB, common.GetDiskCacheConfig()
+	t.Cleanup(func() {
+		constant.MaxRequestBodyMB = previous
+		common.SetDiskCacheConfig(disk)
+	})
+	constant.MaxRequestBodyMB = 3
+	common.SetDiskCacheConfig(common.DiskCacheConfig{Enabled: true, ThresholdMB: 1, MaxSizeMB: 16, Path: t.TempDir()})
+	initial := common.GetDiskCacheStats()
+	router := gin.New()
+	router.Use(DecompressRequestMiddleware(), LimitLargeResponses(), BodyStorageCleanup())
+	payload := []byte(`{"model":"test"}`)
+	exact := append(bytes.Clone(payload), bytes.Repeat([]byte(" "), (1<<20)-len(payload))...)
+	large := append(bytes.Clone(exact), ' ')
+	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = encoder.Close() })
+	send := func(path string, data []byte, encoding string) *httptest.ResponseRecorder {
+		t.Helper()
+		if encoding == "zstd" {
+			data = encoder.EncodeAll(data, nil)
+		}
+		request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(data))
+		request.Header.Set("Content-Type", "application/json")
+		if encoding == "chunked" {
+			request.ContentLength = -1
+		} else if encoding != "" {
+			request.Header.Set("Content-Encoding", encoding)
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+	nested := false
+	handle := func(c *gin.Context) {
+		model, err := getModelFromRequest(c)
+		if err != nil {
+			abortInvalidModelRequest(c, err)
+			return
+		}
+		require.Equal(t, "test", model.Model)
+		storage, err := common.GetBodyStorage(c)
+		require.NoError(t, err)
+		if storage.Size() > 1<<20 {
+			require.True(t, storage.IsDisk())
+			got, err := storage.Bytes()
+			require.NoError(t, err)
+			require.Equal(t, large, got)
+		}
+		if !nested {
+			nested = true
+			for _, path := range []string{"/v1/responses", "/v1/responses/compact"} {
+				for _, encoding := range []string{"", "chunked", "zstd"} {
+					busy := send(path, large, encoding)
+					require.Equal(t, http.StatusTooManyRequests, busy.Code)
+					require.Equal(t, "5", busy.Header().Get("Retry-After"))
+					require.Contains(t, busy.Body.String(), "retry shortly")
+					require.NotContains(t, busy.Body.String(), "disk storage")
+				}
+			}
+			require.Equal(t, http.StatusOK, send("/v1/responses", exact, "").Code)
+			require.Equal(t, http.StatusOK, send("/v1/responses", payload, "zstd").Code)
+			require.Equal(t, http.StatusOK, send("/v1/chat/completions", large, "").Code)
+		}
+		c.Status(http.StatusOK)
+	}
+	router.POST("/v1/responses", RouteTaskPluginEndpoint(), handle)
+	router.POST("/v1/responses/compact", handle)
+	router.POST("/v1/chat/completions", handle)
+	require.Equal(t, http.StatusOK, send("/v1/responses", large, "zstd").Code)
+	tooBig := send("/v1/responses", bytes.Repeat([]byte(" "), (3<<20)+1), "chunked")
+	require.Equal(t, http.StatusRequestEntityTooLarge, tooBig.Code)
+	require.Equal(t, http.StatusOK, send("/v1/responses/compact", large, "chunked").Code)
+	require.Equal(t, initial.ActiveDiskFiles, common.GetDiskCacheStats().ActiveDiskFiles)
+	require.Equal(t, initial.ActiveMemoryBuffers, common.GetDiskCacheStats().ActiveMemoryBuffers)
+}
 
 func readZstdBody(t *testing.T, body []byte) ([]byte, error) {
 	t.Helper()

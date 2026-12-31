@@ -17,15 +17,73 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
+import { Activity, ArrowUpRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { FortuneAtmosphere } from '@/features/home/components/fortune-atmosphere'
-import { FortuneWheel } from '@/features/home/components/fortune-wheel'
 import { useSystemConfig } from '@/hooks/use-system-config'
+
+import './auth-layout.css'
 
 type AuthLayoutProps = {
   children: React.ReactNode
+}
+
+function LunarOrbit() {
+  return (
+    <div aria-hidden='true' className='vl-auth-orbit'>
+      <svg viewBox='0 0 640 640' fill='none'>
+        <g stroke='currentColor'>
+          <circle cx='320' cy='320' r='266' opacity='.23' />
+          <circle
+            cx='320'
+            cy='320'
+            r='278'
+            strokeDasharray='1 6.28'
+            opacity='.5'
+          />
+          <path d='M320 2V80M320 560V638M2 320H80M560 320H638' opacity='.4' />
+          <path d='M36 320l6-6 6 6-6 6zM592 320l6-6 6 6-6 6zM320 36l6 6-6 6-6-6zM320 592l6 6-6 6-6-6z' />
+          <path
+            d='M-10 320a330 95 0 0 1 660 0'
+            pathLength='1000'
+            strokeDasharray='227 546 227'
+            transform='rotate(-25 320 320)'
+            opacity='.5'
+          />
+        </g>
+      </svg>
+      <img
+        src='/model-gallery/luna.webp'
+        srcSet='/model-gallery/luna-sm.webp 672w, /model-gallery/luna.webp 1430w'
+        sizes='(max-width: 899px) 200px, 52vw'
+        alt=''
+        fetchPriority='low'
+        draggable={false}
+      />
+      <svg viewBox='0 0 640 640' fill='none'>
+        <g transform='rotate(-25 320 320)'>
+          <path
+            d='M-10 320a330 95 0 0 0 660 0'
+            stroke='currentColor'
+            opacity='.53'
+          />
+          <circle cx='584' cy='377' r='4' fill='currentColor' />
+          <circle cx='584' cy='377' r='9' stroke='currentColor' opacity='.5' />
+        </g>
+        <path
+          d='M139 98v28m-14-14h28m352 380v36m-18-18h36'
+          stroke='currentColor'
+          opacity='.72'
+        />
+        <path
+          d='M139 100l2 10 10 2-10 2-2 10-2-10-10-2 10-2zM505 493l3 14 14 3-14 3-3 14-3-14-14-3 14-3z'
+          fill='currentColor'
+        />
+      </svg>
+    </div>
+  )
 }
 
 export function AuthLayout({ children }: AuthLayoutProps) {
@@ -33,87 +91,33 @@ export function AuthLayout({ children }: AuthLayoutProps) {
   const { systemName, logo, loading } = useSystemConfig()
 
   return (
-    <div
-      data-auth-layout='gothic'
-      className='bg-background fortune-atmosphere-surface relative grid min-h-svh max-w-none overflow-x-hidden'
-    >
-      <FortuneAtmosphere />
-      <div
-        aria-hidden='true'
-        className='border-primary/20 pointer-events-none absolute inset-x-0 top-20 z-10 border-t'
-      />
-      <Link
-        to='/'
-        className='hover:text-primary absolute top-4 left-4 z-10 flex items-center gap-3 transition-colors sm:top-6 sm:left-8'
-      >
-        <div className='border-primary/35 bg-card relative grid h-9 w-9 place-items-center rounded-sm border shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_8%,transparent)]'>
+    <main data-auth-layout='gothic' className='vl-auth'>
+      <aside className='vl-auth-art'>
+        <FortuneAtmosphere />
+        <Link to='/' className='vl-auth-brand'>
           {loading ? (
-            <Skeleton className='absolute inset-1 rounded-sm' />
+            <Skeleton className='h-8 w-28' />
           ) : (
-            <img
-              src={logo}
-              alt={t('Logo')}
-              className='h-7 w-7 rounded-sm object-cover'
-            />
+            <>
+              <img src={logo} alt='' width='32' height='32' />
+              {systemName}
+            </>
           )}
+        </Link>
+        <LunarOrbit />
+        <div className='vl-auth-caption'>
+          <p>{t('One key. Every model.')}</p>
+          <Link to='/service-status'>
+            <Activity aria-hidden='true' size={16} />
+            {t('Live service status')}
+            <ArrowUpRight aria-hidden='true' size={15} />
+          </Link>
         </div>
-        {loading ? (
-          <Skeleton className='h-6 w-24' />
-        ) : (
-          <span className='font-serif text-xl font-semibold'>{systemName}</span>
-        )}
-      </Link>
-      <div className='relative z-10 mx-auto grid min-h-svh w-full max-w-[1280px] items-center gap-10 px-4 pt-24 pb-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(420px,520px)] lg:pt-28'>
-        <section className='hidden min-w-0 items-center gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem]'>
-          <div className='min-w-0 space-y-6'>
-            <p className='text-primary text-xs font-semibold uppercase'>
-              {t('Secure access to your AI gateway')}
-            </p>
-            <div className='space-y-3'>
-              <h1 className='font-serif text-5xl leading-[0.98] font-semibold xl:text-6xl'>
-                {t('One key. Every model.')}
-              </h1>
-              <p className='text-muted-foreground max-w-xl text-base leading-7 xl:text-lg'>
-                {t(
-                  'Manage models, API keys, usage, and payments from one clear workspace.'
-                )}
-              </p>
-            </div>
-            <div className='grid max-w-xl grid-cols-3 border-y'>
-              {[
-                t('Unified API'),
-                t('Transparent usage'),
-                t('Live service status'),
-              ].map((label, index) => (
-                <div
-                  key={label}
-                  className='text-muted-foreground px-3 py-4 text-xs first:pl-0 [&:not(:last-child)]:border-r'
-                >
-                  <span className='text-primary mr-2 font-mono'>
-                    0{index + 1}
-                  </span>
-                  {label}
-                </div>
-              ))}
-            </div>
-          </div>
-          <FortuneWheel />
-        </section>
+      </aside>
 
-        <div className='relative w-full'>
-          <div
-            aria-hidden='true'
-            className='border-primary/35 absolute -top-3 left-8 h-6 w-20 border-t border-l'
-          />
-          <div
-            aria-hidden='true'
-            className='border-primary/35 absolute right-8 -bottom-3 h-6 w-20 border-r border-b'
-          />
-          <div className='bg-card/80 border-border rounded-md border px-5 py-7 shadow-2xl shadow-black/25 backdrop-blur sm:px-9 sm:py-9'>
-            {children}
-          </div>
-        </div>
-      </div>
-    </div>
+      <section className='vl-auth-workspace'>
+        <div className='vl-auth-panel'>{children}</div>
+      </section>
+    </main>
   )
 }

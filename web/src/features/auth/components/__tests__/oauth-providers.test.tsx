@@ -21,9 +21,12 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { OAuthProviders } from '../oauth-providers'
 
+const telegram = vi.hoisted(() => ({ pending: false }))
+
 vi.mock('../../hooks/use-oauth-login', () => ({
   useOAuthLogin: () => ({
-    isLoading: false,
+    isLoading: telegram.pending,
+    isTelegramLoading: telegram.pending,
     githubButtonText: '',
     githubButtonDisabled: false,
     handleGitHubLogin: vi.fn(),
@@ -36,6 +39,41 @@ vi.mock('../../hooks/use-oauth-login', () => ({
 }))
 
 describe('OAuth provider branding', () => {
+  test('compact buttons retain accessible names and report Telegram progress', () => {
+    const providers = (
+      <OAuthProviders
+        compact
+        hideDivider
+        status={{
+          oidc_enabled: true,
+          oidc_display_name: 'Google',
+          telegram_oauth: true,
+        }}
+      />
+    )
+    const form = render(providers)
+    const button = screen.getByRole('button', {
+      name: 'Continue with Telegram',
+    })
+    expect(
+      within(button).getByText('Telegram', { selector: 'span' })
+    ).toBeVisible()
+    const google = screen.getByRole('button', { name: 'Continue with Google' })
+    expect(
+      within(google).getByText('Google', { selector: 'span' })
+    ).toBeVisible()
+    expect(screen.queryByText('Or continue with')).toBeNull()
+    telegram.pending = true
+    try {
+      form.rerender(<OAuthProviders {...providers.props} />)
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('aria-busy', 'true')
+      expect(screen.getByText('Opening Telegram…')).toBeInTheDocument()
+    } finally {
+      telegram.pending = false
+    }
+  })
+
   test('shows the Google brand icon when Google is configured through OIDC', () => {
     render(
       <OAuthProviders

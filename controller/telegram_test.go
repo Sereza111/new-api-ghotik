@@ -320,6 +320,7 @@ func TestOAuthLoginStateRequiresServerVerifiedTurnstile(t *testing.T) {
 		c.Request = httptest.NewRequest(http.MethodPost, "/api/oauth/state", nil)
 
 		assert.False(t, middleware.VerifyTurnstileToken(c, fixture.turnstileToken, true))
+		assert.Contains(t, response.Body.String(), "Cloudflare could not verify you. Please try again.")
 		assert.NotContains(t, response.Body.String(), fixture.turnstileToken)
 	})
 
@@ -330,6 +331,7 @@ func TestOAuthLoginStateRequiresServerVerifiedTurnstile(t *testing.T) {
 		var body securityEnrollmentResponse
 		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 		assert.False(t, body.Success)
+		assert.Equal(t, "Please complete the Cloudflare check", body.MessageKey)
 		if fixture.turnstileToken != "" {
 			assert.NotContains(t, response.Body.String(), fixture.turnstileToken)
 		}
@@ -348,6 +350,7 @@ func TestOAuthLoginStateRequiresServerVerifiedTurnstile(t *testing.T) {
 		var body securityEnrollmentResponse
 		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 		assert.False(t, body.Success)
+		assert.Equal(t, "Cloudflare could not verify you. Please try again.", body.MessageKey)
 		assert.NotContains(t, response.Body.String(), fixture.turnstileToken)
 
 		var flows int64
@@ -359,6 +362,9 @@ func TestOAuthLoginStateRequiresServerVerifiedTurnstile(t *testing.T) {
 func TestTelegramOAuthRegistrationIsAtomicAndReplaySafe(t *testing.T) {
 	t.Run("creates user and durable identity claim", func(t *testing.T) {
 		fixture := setupTelegramOAuthTest(t)
+		previous := common.PasswordRegisterEnabled
+		common.PasswordRegisterEnabled = false
+		t.Cleanup(func() { common.PasswordRegisterEnabled = previous })
 		common.TurnstileCheckEnabled = true
 		fixture.turnstileToken = "new-user-turnstile"
 		fixture.legalConsent = true
